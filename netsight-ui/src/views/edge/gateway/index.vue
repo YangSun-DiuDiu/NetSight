@@ -45,12 +45,19 @@
       <el-table-column label="最近IP" prop="ipAddress" width="200"  align="center"/>
       <el-table-column label="在线状态" width="200" align="center">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="scope.row.onlineStatus === 1 ? 'success' : 'danger'">
-            {{ scope.row.onlineStatus === 1 ? '在线' : '离线' }}
+          <el-tag size="mini" :type="onlineStateTag(scope.row)">
+            {{ onlineStateText(scope.row) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="最近心跳" prop="lastHeartbeatTime" width="200"  align="center"/>
+      <el-table-column label="最近心跳" width="220" align="center">
+        <template slot-scope="scope">
+          <span>{{ scope.row.lastHeartbeatTime || '-' }}</span>
+          <span v-if="scope.row.lastHeartbeatTime" class="heartbeat-ago">
+            （{{ heartbeatAgo(scope.row.lastHeartbeatTime) }}）
+          </span>
+        </template>
+      </el-table-column>
       <el-table-column label="PushPlus" width="200" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="scope.row.pushplusToken ? 'success' : 'info'">
@@ -319,6 +326,36 @@ export default {
     },
     linkTypeTag(type) {
       return { wired: '', wifi: 'warning', '4g5g': 'info' }[type] || 'info'
+    },
+    onlineStateText(row) {
+      const state = row.onlineState
+      if (state === 'ONLINE') return '在线'
+      if (state === 'STALE') return '心跳异常'
+      if (state === 'OFFLINE') return '离线'
+      if (state === 'DISABLED') return '禁用'
+      // 兼容旧接口：没有 onlineState 时退回 onlineStatus
+      return row.onlineStatus === 1 ? '在线' : '离线'
+    },
+    onlineStateTag(row) {
+      const state = row.onlineState
+      if (state === 'ONLINE') return 'success'
+      if (state === 'STALE') return 'warning'
+      if (state === 'OFFLINE') return 'danger'
+      if (state === 'DISABLED') return 'info'
+      return row.onlineStatus === 1 ? 'success' : 'danger'
+    },
+    heartbeatAgo(value) {
+      if (!value) return '-'
+      const ts = new Date(String(value).replace(/-/g, '/')).getTime()
+      if (Number.isNaN(ts)) return '-'
+      const seconds = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+      if (seconds < 10) return '刚刚'
+      if (seconds < 60) return seconds + '秒前'
+      const minutes = Math.floor(seconds / 60)
+      if (minutes < 60) return minutes + '分钟前'
+      const hours = Math.floor(minutes / 60)
+      if (hours < 24) return hours + '小时前'
+      return Math.floor(hours / 24) + '天前'
     }
   }
 }

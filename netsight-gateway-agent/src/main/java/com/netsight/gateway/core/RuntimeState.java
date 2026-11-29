@@ -27,6 +27,10 @@ public class RuntimeState {
     private volatile String currentLink = "unknown";
     /** 最近心跳时间 */
     private volatile String lastHeartbeatTime = "-";
+    /** 最近一次心跳回执中的云端时间 */
+    private volatile String lastHeartbeatAckTime = "-";
+    /** 云端时间 - 本地时间（毫秒），用于校时与排障 */
+    private volatile long serverTimeOffsetMs = 0L;
     /** 最近状态快照时间 */
     private volatile String lastSnapshotTime = "-";
     /** 快照累计次数 / 失败次数 */
@@ -109,6 +113,13 @@ public class RuntimeState {
         lastHeartbeatTime = now();
     }
 
+    public void markHeartbeatAck(String cloudTime, long offsetMs) {
+        if (cloudTime != null) {
+            lastHeartbeatAckTime = cloudTime;
+        }
+        serverTimeOffsetMs = offsetMs;
+    }
+
     public void markSnapshot(boolean success) {
         snapshotCount.incrementAndGet();
         lastSnapshotTime = now();
@@ -157,6 +168,14 @@ public class RuntimeState {
 
     public String getLastHeartbeatTime() {
         return lastHeartbeatTime;
+    }
+
+    public String getLastHeartbeatAckTime() {
+        return lastHeartbeatAckTime;
+    }
+
+    public long getServerTimeOffsetMs() {
+        return serverTimeOffsetMs;
     }
 
     public String getLastSnapshotTime() {

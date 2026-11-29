@@ -1,5 +1,12 @@
 # AGENTS.md — NetSight（NAMS）项目开发上下文
 
+> **【2026-11-29 边缘网关在线判定 P0 部署 · 已在测试环境验证】**：本轮源码为 worktree `D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support`（分支 `feature/wechat-mp-full-support`），不是 `D:\gitee\gitee\NetSight1.0` 的 master。在线判定统一改为“网关只上报心跳、云端以 `last_heartbeat_time` 为唯一事实源”：90 秒内在线，90 秒～5 分钟为心跳异常，超过 5 分钟离线，`status=0` 为禁用；列表、筛选、驾驶舱统计全部按时间实时计算，`online_status` 仅作缓存。
+> - **云端 115.159.194.149**：后端 jar 已替换（SHA256 `11279cacadd81f58ca7d6ea41d359a2041bc4a3a2001432cd609e72c35bc097d`），备份 `/opt/nams-server/backups/netsight-server.jar.bak-20261129184734`，配置备份 `/opt/nams-server/backups/conf-20261129184734/nams.env`；SQL `netsight-upgrade-v1.3.3-edge-online-heartbeat.sql` 已执行，索引 `idx_edge_gateway_last_heartbeat(last_heartbeat_time)` 已建立；前端 dist 已替换，备份 `/opt/nams-ui/backups/dist-20261129185257`，旧目录 `/opt/nams-ui/dist.old-20261129185257`。
+> - **网关 192.168.1.199**：`nams-agent.jar` 已替换（SHA256 `e85aa356f60c41c32adaa995b7b5ee2a9fdaf3e075373a7425d4859226928146`），备份 `/opt/nams-gateway/backups/nams-agent.jar.bak-20261129185314`，配置备份 `/opt/nams-gateway/backups/conf-20261129185314.tar.gz`；`config.json`/`mapping.json` 哈希未变，清单 revision=9、设备 87 台，InventorySync 正常。
+> - **验证结果**：管理页 `http://192.168.1.199:8081/login.html` 200，8081/18080 监听正常，启动 9.7 秒；停 `nams-agent` 125 秒后云端 `online_status=0`（最后心跳 18:54:51，距检查 138 秒），事件 11631 `gateway_offline`（critical）；重启 45 秒后 `online_status=1`（心跳 18:57:54，距检查 3 秒），事件 11632 `gateway_recovered`（resolved）；列表接口 7 台=1 在线/6 离线，id14 为 `ONLINE`；驾驶舱 `total=7, online=1, offline=6, disabled=0`；心跳回执已返回 `serverTime/online/heartbeatIntervalSec=30/offlineThresholdSec=90`。
+> - **回滚方式**：云端恢复上述 jar 备份后 `cd /opt/nams-server && bash start.sh`；前端将备份 dist 换回 `/opt/nams-ui/dist`；网关恢复上述 jar 备份后 `systemctl restart nams-agent`。如需回退数据库缓存口径，删除 `idx_edge_gateway_last_heartbeat` 并按旧逻辑重启后端，不影响既有业务数据。
+> - **敏感信息**：gateway token、webhook token、服务器密码均未写入本文档与提交内容。
+
 > **【全局硬约束】全程使用中文提示**：与用户交互、回复、错误提示、文档说明、代码注释中的用户可见文案、提交信息、commit message、备份目录说明等，一律使用中文；技术术语/类名/接口路径/变量名保留英文原文。
 
 > **【2026-11-22 业务部署标准 · 所有环境按此执行】**：以后云端 NetSight、边缘网关、前端的每次业务部署，统一按“环境基线 → 备份 → 同版本部署 → 服务健康检查 → 业务端到端验证 → 上下文记录”六步执行，禁止直接上传覆盖后宣称完成。

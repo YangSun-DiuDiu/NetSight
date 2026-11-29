@@ -3,12 +3,15 @@ package com.netsight.gateway.connector;
 import com.netsight.gateway.core.ConfigHolder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -25,6 +28,19 @@ public class CloudClient {
 
     private final ConfigHolder configHolder;
     private final HttpClient http;
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    /**
+     * 心跳回执：云端时间是权威源，网关用 serverTime 校时；
+     * 老云端若未返回 data，则按兼容模式视为成功（serverTime 为空）。
+     */
+    public record HeartbeatAck(String serverTime, boolean online,
+                               int heartbeatIntervalSec, int offlineThresholdSec,
+                               long receivedAtMillis) {
+        public static HeartbeatAck compat() {
+            return new HeartbeatAck(null, true, 30, 90, System.currentTimeMillis());
+        }
+    }
 
     public CloudClient(ConfigHolder configHolder) {
         this.configHolder = configHolder;
@@ -33,9 +49,55 @@ public class CloudClient {
                 .build();
     }
 
-    /** 心跳上报：POST /edge/report/heartbeat */
-    public boolean sendHeartbeat(String body) {
-        return post("/edge/report/heartbeat", body, true);
+    /** 心跳上报：POST /edge/report/heartbeat，返回云端回执；失败返回 null */
+    public HeartbeatAck sendHeartbeat(String body) {
+        String base = base();
+        if (base == null) {
+            return null;
+        }
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(base + "/edge/report/heartbeat"))
+                    .timeout(Duration.ofMillis(configHolder.getConfig().getCloud().getTimeoutMs()))
+                    .header("Content-Type", "application/json; charset=utf-8")
+                    .header("X-Gateway-Token", configHolder.getConfig().getCloud().getGatewayToken())
+                    .header("X-Netsight-Tenant-Id", String.valueOf(tenantId()))
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) {
+                log.warn("心跳上报失败: HTTP {}", resp.statusCode());
+                return null;
+            }
+            HeartbeatAck ack = parseHeartbeatAck(resp.body());
+            if (ack == null) {
+                log.debug("心跳回执无 data，按兼容模式处理");
+                return HeartbeatAck.compat();
+            }
+            return ack;
+        } catch (Exception e) {
+            log.debug("心跳上报异常: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private HeartbeatAck parseHeartbeatAck(String body) {
+        try {
+            JsonNode data = mapper.readTree(body).path("data");
+            if (!data.isObject()) {
+                return null;
+            }
+            String serverTime = data.path("serverTime").asText("");
+            return new HeartbeatAck(
+                    serverTime.isBlank() ? null : serverTime,
+                    data.path("online").asBoolean(true),
+                    data.path("heartbeatIntervalSec").asInt(30),
+                    data.path("offlineThresholdSec").asInt(90),
+                    System.currentTimeMillis());
+        } catch (Exception e) {
+            log.debug("解析心跳回执失败: {}", e.getMessage());
+            return null;
+        }
     }
 
     /** 状态快照：POST /edge/report/status */

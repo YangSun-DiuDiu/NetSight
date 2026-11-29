@@ -8,6 +8,8 @@ import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.common.util.TokenCrypto;
 import com.netsight.framework.security.SecurityUtils;
+import com.netsight.modules.alert.entity.EventRecord;
+import com.netsight.modules.alert.service.EventCenterService;
 import com.netsight.modules.system.entity.Device;
 import com.netsight.modules.system.entity.EdgeGateway;
 import com.netsight.modules.system.mapper.DeviceMapper;
@@ -33,27 +35,42 @@ import java.util.concurrent.ThreadLocalRandom;
 @RequiredArgsConstructor
 public class EdgeGatewayService {
 
-    /** 心跳超时阈值：超过 5 分钟未上报判定离线（方案 12.4） */
-    private static final Duration OFFLINE_THRESHOLD = Duration.ofMinutes(5);
+    /** 在线判定阈值：90 秒无心跳即判离线（心跳 30 秒，连续丢 3 次） */
+    private static final Duration ONLINE_THRESHOLD = Duration.ofSeconds(90);
+    /** 心跳异常阈值：90 秒～5 分钟为 STALE，超过 5 分钟为 OFFLINE */
+    private static final Duration STALE_THRESHOLD = Duration.ofMinutes(5);
 
     private final EdgeGatewayMapper edgeGatewayMapper;
     private final DeviceMapper deviceMapper;
     private final TokenCrypto tokenCrypto;
+    private final EventCenterService eventCenterService;
 
     /**
      * 分页查询网关（租户隔离：非超管只能看本租户网关）
      */
     public PageResult<EdgeGateway> pageGateway(long pageNum, long pageSize, String gatewayName, Integer onlineStatus) {
         Page<EdgeGateway> page = new Page<>(pageNum, pageSize);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime onlineThreshold = now.minus(ONLINE_THRESHOLD);
         LambdaQueryWrapper<EdgeGateway> wrapper = new LambdaQueryWrapper<EdgeGateway>()
-                .like(StringUtils.hasText(gatewayName), EdgeGateway::getGatewayName, gatewayName)
-                .eq(onlineStatus != null, EdgeGateway::getOnlineStatus, onlineStatus);
+                .like(StringUtils.hasText(gatewayName), EdgeGateway::getGatewayName, gatewayName);
+        // 在线状态过滤必须以 lastHeartbeatTime 为准，不能依赖可能过期的 online_status 缓存
+        if (onlineStatus != null) {
+            wrapper.eq(EdgeGateway::getStatus, 1);
+            if (onlineStatus == 1) {
+                wrapper.ge(EdgeGateway::getLastHeartbeatTime, onlineThreshold);
+            } else {
+                wrapper.and(w -> w.isNull(EdgeGateway::getLastHeartbeatTime)
+                        .or()
+                        .lt(EdgeGateway::getLastHeartbeatTime, onlineThreshold));
+            }
+        }
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(EdgeGateway::getTenantId, SecurityUtils.getTenantId());
         }
         wrapper.orderByDesc(EdgeGateway::getId);
         Page<EdgeGateway> result = edgeGatewayMapper.selectPage(page, wrapper);
-        result.getRecords().forEach(this::refreshOnlineStatus);
+        result.getRecords().forEach(g -> fillOnlineState(g, now));
         // 敏感字段脱敏：Gateway Token / PushPlus Token 列表仅展示掩码（明文需走查看接口 + 复制）
         // 注：库内为密文（enc: 前缀），必须先解密再脱敏，否则掩码失去意义
         result.getRecords().forEach(g -> {
@@ -226,30 +243,71 @@ public class EdgeGatewayService {
     }
 
     /**
-     * 记录网关心跳（上报时刷新）
+     * 记录网关心跳（上报即刷新；在线状态由 lastHeartbeatTime 统一计算）
      */
     public void heartbeat(EdgeGateway gateway, String ip) {
+        LocalDateTime now = LocalDateTime.now();
+        boolean wasOffline = gateway.getLastHeartbeatTime() != null
+                && (gateway.getOnlineStatus() == null
+                    || gateway.getOnlineStatus() == 0
+                    || gateway.getLastHeartbeatTime().isBefore(now.minus(ONLINE_THRESHOLD)));
         EdgeGateway update = new EdgeGateway();
         update.setId(gateway.getId());
         update.setOnlineStatus(1);
-        update.setLastHeartbeatTime(LocalDateTime.now());
+        update.setLastHeartbeatTime(now);
         update.setIpAddress(ip);
         edgeGatewayMapper.updateById(update);
+        if (wasOffline) {
+            sendGatewayEvent(gateway, "gateway_recovered", "resolved", ip,
+                    "边缘网关恢复在线：" + gateway.getGatewayName() + "（" + gateway.getGatewayCode() + "）");
+        }
     }
 
     /**
-     * 刷新在线状态：心跳超过 5 分钟判定离线（前端列表实时计算，不落库）
+     * 填充在线展示状态：ONLINE / STALE / OFFLINE / DISABLED。
+     * 仅用于响应展示，不写库；查询过滤统一用 lastHeartbeatTime。
      */
-    private void refreshOnlineStatus(EdgeGateway gateway) {
-        if (gateway.getOnlineStatus() == null || gateway.getOnlineStatus() == 0) {
+    private void fillOnlineState(EdgeGateway gateway, LocalDateTime now) {
+        if (gateway.getStatus() != null && gateway.getStatus() == 0) {
+            gateway.setOnlineState("DISABLED");
+            gateway.setOnlineStatus(0);
             return;
         }
         if (gateway.getLastHeartbeatTime() == null) {
+            gateway.setOnlineState("OFFLINE");
             gateway.setOnlineStatus(0);
             return;
         }
-        if (Duration.between(gateway.getLastHeartbeatTime(), LocalDateTime.now()).compareTo(OFFLINE_THRESHOLD) > 0) {
+        Duration age = Duration.between(gateway.getLastHeartbeatTime(), now);
+        if (age.compareTo(ONLINE_THRESHOLD) <= 0) {
+            gateway.setOnlineState("ONLINE");
+            gateway.setOnlineStatus(1);
+        } else if (age.compareTo(STALE_THRESHOLD) <= 0) {
+            gateway.setOnlineState("STALE");
             gateway.setOnlineStatus(0);
+        } else {
+            gateway.setOnlineState("OFFLINE");
+            gateway.setOnlineStatus(0);
+        }
+    }
+
+    /** 网关离线/恢复事件（异步通知，不影响心跳主流程） */
+    private void sendGatewayEvent(EdgeGateway gateway, String eventType, String severity, String ip, String content) {
+        try {
+            EventRecord event = new EventRecord();
+            event.setTenantId(gateway.getTenantId());
+            event.setEventType(eventType);
+            event.setEventSource("system");
+            event.setSeverity(severity);
+            event.setBizId("gateway:" + gateway.getGatewayCode() + ":" + eventType);
+            event.setDeviceName(gateway.getGatewayName());
+            event.setDeviceIp(ip != null ? ip : gateway.getIpAddress());
+            event.setDeviceType("gateway");
+            event.setLocation(gateway.getLocation());
+            event.setContent(content);
+            eventCenterService.receiveEvent(event);
+        } catch (Exception e) {
+            log.warn("网关事件写入失败: {} {}", eventType, e.getMessage());
         }
     }
 

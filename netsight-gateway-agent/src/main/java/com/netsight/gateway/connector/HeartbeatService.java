@@ -9,11 +9,12 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 
 /**
  * 心跳上报：每 30s POST /edge/report/heartbeat，
- * 云端据此判定网关在线（5 分钟无心跳标红）。
+ * 云端以 last_heartbeat_time 为唯一事实源，90s 无心跳判离线。
  */
 @Slf4j
 @Component
@@ -48,11 +49,22 @@ public class HeartbeatService {
                 + "\"lastInventorySyncAt\":\"" + runtimeState.getLastInventorySyncAt() + "\","
                 + "\"inventorySyncStatus\":\"" + runtimeState.getInventorySyncStatus() + "\","
                 + "\"time\":\"" + LocalDateTime.now().format(FMT) + "\"}";
-        boolean ok = cloudClient.sendHeartbeat(body);
+        boolean ok = false;
+        CloudClient.HeartbeatAck ack = cloudClient.sendHeartbeat(body);
+        ok = ack != null && ack.online();
         if (ok) {
             runtimeState.markHeartbeat();
             runtimeState.markCloud(true, runtimeState.getCurrentLink());
             runtimeState.setLastError("-");
+            if (ack.serverTime() != null) {
+                try {
+                    long offsetMs = OffsetDateTime.parse(ack.serverTime()).toInstant().toEpochMilli()
+                            - ack.receivedAtMillis();
+                    runtimeState.markHeartbeatAck(ack.serverTime(), offsetMs);
+                } catch (Exception e) {
+                    log.debug("云端回执时间解析失败: {}", ack.serverTime());
+                }
+            }
         } else {
             runtimeState.markCloud(false, runtimeState.getCurrentLink());
             runtimeState.setLastError("云端不可达（心跳失败）");

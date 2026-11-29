@@ -1,5 +1,6 @@
 package com.netsight.modules.system.entity;
 
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.netsight.common.core.BaseEntity;
 import lombok.Data;
@@ -60,4 +61,8 @@ public class EdgeGateway extends BaseEntity {
 
     /** 设备清单一共台数 */
     private Integer inventoryDeviceCount;
+
+    /** 在线展示状态：ONLINE/STALE/OFFLINE/DISABLED（按 lastHeartbeatTime 实时计算，不落库） */
+    @TableField(exist = false)
+    private String onlineState;
 }

@@ -8,11 +8,15 @@ import com.netsight.modules.system.entity.Device;
 import com.netsight.modules.system.entity.EdgeGateway;
 import com.netsight.modules.system.service.DeviceService;
 import com.netsight.modules.system.service.EdgeGatewayService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -40,15 +44,15 @@ public class GatewayReportController {
      */
     @PostMapping("/status")
     public R<Void> reportStatus(@RequestHeader("X-Gateway-Token") String token,
-                                @RequestBody(required = false) Map<String, Object> body) {
+                                @RequestBody(required = false) Map<String, Object> body,
+                                HttpServletRequest request) {
         // 1. Token 鉴权（禁用网关拒绝）
         EdgeGateway gateway = edgeGatewayService.getByToken(token);
         if (gateway == null) {
             throw new ServiceException(ResultCode.GATEWAY_TOKEN_INVALID);
         }
-        // 2. 刷新网关心跳与在线状态
-        String ip = body == null ? null : (String) body.get("ipAddress");
-        edgeGatewayService.heartbeat(gateway, ip);
+        // 2. 刷新网关心跳与在线状态（IP 以请求来源为准）
+        edgeGatewayService.heartbeat(gateway, resolveClientIp(request));
         // 3. 批量更新设备状态
         if (body != null && body.get("devices") instanceof List<?> rawList) {
             List<Device> reports = new ArrayList<>();
@@ -76,15 +80,38 @@ public class GatewayReportController {
     /**
      * 网关心跳（不带设备数据，仅保活）
      * POST /edge/report/heartbeat
+     * 返回云端回执：服务端时间/心跳间隔/离线阈值，供网关校时与策略同步。
      */
     @PostMapping("/heartbeat")
-    public R<Void> heartbeat(@RequestHeader("X-Gateway-Token") String token) {
+    public R<Map<String, Object>> heartbeat(@RequestHeader("X-Gateway-Token") String token,
+                                            HttpServletRequest request) {
         EdgeGateway gateway = edgeGatewayService.getByToken(token);
         if (gateway == null) {
             throw new ServiceException(ResultCode.GATEWAY_TOKEN_INVALID);
         }
-        edgeGatewayService.heartbeat(gateway, null);
-        return R.ok();
+        edgeGatewayService.heartbeat(gateway, resolveClientIp(request));
+        Map<String, Object> ack = new LinkedHashMap<>();
+        ack.put("serverTime", OffsetDateTime.now().format(DateTimeFormatter.ISO_OFFSET_DATE_TIME));
+        ack.put("online", true);
+        ack.put("heartbeatIntervalSec", 30);
+        ack.put("offlineThresholdSec", 90);
+        return R.ok(ack);
+    }
+
+    /**
+     * 解析真实客户端 IP：优先代理头，其次 remoteAddr。
+     * 仅用于展示/排障，不作为安全鉴权依据。
+     */
+    private String resolveClientIp(HttpServletRequest request) {
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) {
+            return xff.split(",")[0].trim();
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.isBlank()) {
+            return realIp.trim();
+        }
+        return request.getRemoteAddr();
     }
 
     /**

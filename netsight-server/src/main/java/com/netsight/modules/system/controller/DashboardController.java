@@ -236,13 +236,13 @@ public class DashboardController {
 
     private Map<String, Object> gatewayOverview() {
         Map<String, Object> data = new LinkedHashMap<>();
-        Map<Integer, Long> byStatus = groupCount(gatewayMapper.selectMaps(
-                new QueryWrapper<com.netsight.modules.system.entity.EdgeGateway>()
-                        .select("online_status", "COUNT(*) AS cnt").groupBy("online_status")), "online_status");
-        long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
-        data.put("total", total);
-        data.put("online", byStatus.getOrDefault(1, 0L));
-        data.put("offline", byStatus.getOrDefault(0, 0L));
+        // 统一按 last_heartbeat_time 实时统计，避免 online_status 缓存过期导致大屏与列表不一致
+        Map<String, Object> overview = gatewayMapper.selectOverview(
+                LocalDateTime.now().minusSeconds(90));
+        data.put("total", num(overview.get("total")));
+        data.put("online", num(overview.get("online")));
+        data.put("offline", num(overview.get("offline")));
+        data.put("disabled", num(overview.get("disabled")));
         return data;
     }
 

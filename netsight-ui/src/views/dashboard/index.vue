@@ -249,6 +249,8 @@ const TYPE_MAP = {
   device_offline: '设备离线',
   device_line_abnormal: '外线异常',
   device_recovered: '设备恢复',
+  gateway_offline: '网关离线',
+  gateway_recovered: '网关恢复',
   stock_low: '库存预警',
   manual: '手动通知'
 }

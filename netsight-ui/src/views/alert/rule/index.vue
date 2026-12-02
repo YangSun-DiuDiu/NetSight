@@ -355,6 +355,8 @@ export default {
         device_recovered: '故障恢复',
         device_cpu_high: 'CPU过高',
         device_mem_high: '内存过高',
+        gateway_offline: '网关离线',
+        gateway_recovered: '网关恢复',
         order_dispatch: '工单派发',
         stock_low: '库存预警',
         manual_notify: '手动通知'
@@ -365,6 +367,8 @@ export default {
       if (type === 'device_offline') return 'danger'
       if (type === 'device_line_abnormal') return 'warning'
       if (type === 'device_recovered') return 'success'
+      if (type === 'gateway_offline') return 'danger'
+      if (type === 'gateway_recovered') return 'success'
       return 'info'
     }
   }

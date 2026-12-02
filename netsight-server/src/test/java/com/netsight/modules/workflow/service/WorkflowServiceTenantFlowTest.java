@@ -82,6 +82,30 @@ class WorkflowServiceTenantFlowTest {
     }
 
     @Test
+    void sourceTemplateListReturnsCamelCaseKeys() {
+        java.util.Map<String, Object> row = new java.util.HashMap<>();
+        row.put("id", 100000L);
+        row.put("flow_code", "spare_out_stock");
+        row.put("flow_name", "备件出库审批");
+        row.put("category", "spare");
+        row.put("version", "1");
+        // tinyint(1) 经 JDBC 可能映射为 Boolean，需归一为数值 1/0
+        row.put("is_publish", Boolean.TRUE);
+        row.put("create_time", "2026-10-13 19:02:48");
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class))).thenReturn(java.util.List.of(row));
+
+        java.util.List<java.util.Map<String, Object>> result = service.listSourceTemplates();
+
+        assertEquals(1, result.size());
+        java.util.Map<String, Object> item = result.get(0);
+        assertEquals("spare_out_stock", item.get("flowCode"));
+        assertEquals("备件出库审批", item.get("flowName"));
+        assertEquals(Integer.valueOf(1), item.get("isPublish"));
+        assertTrue(item.containsKey("createTime"));
+        assertFalse(item.containsKey("flow_code"));
+    }
+
+    @Test
     void fiveArgEventConstructorStillWorks() {
         WorkflowApprovalEvent event = new WorkflowApprovalEvent(
                 "out_stock", "OUT001", true, "ok", "approved");

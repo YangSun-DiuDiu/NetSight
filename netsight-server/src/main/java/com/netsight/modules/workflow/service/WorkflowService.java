@@ -604,11 +604,41 @@ public class WorkflowService {
      * 超管权限下调用，返回所有租户1的模板（含草稿）。
      */
     public List<Map<String, Object>> listSourceTemplates() {
-        return jdbcTemplate.queryForList(
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT id, flow_code, flow_name, category, version, is_publish, create_time " +
                 "FROM flow_definition WHERE tenant_id = ? AND del_flag = '0' " +
                 "ORDER BY flow_code",
                 String.valueOf(DEFAULT_TEMPLATE_TENANT));
+        // 前端弹窗按驼峰字段取值（flowCode/flowName/isPublish...），这里对齐契约，避免下划线列名导致列空白
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new HashMap<>();
+            item.put("id", row.get("id"));
+            item.put("flowCode", row.get("flow_code"));
+            item.put("flowName", row.get("flow_name"));
+            item.put("category", row.get("category"));
+            item.put("version", row.get("version"));
+            item.put("isPublish", toIntFlag(row.get("is_publish")));
+            item.put("createTime", row.get("create_time"));
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * tinyint(1) 经 JDBC 可能映射为 Boolean，前端按数值 1/0 严格比较，这里统一归一为 Integer。
+     */
+    private Integer toIntFlag(Object v) {
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof Boolean) {
+            return ((Boolean) v) ? 1 : 0;
+        }
+        if (v instanceof Number) {
+            return ((Number) v).intValue();
+        }
+        return Integer.parseInt(v.toString());
     }
 
     /**

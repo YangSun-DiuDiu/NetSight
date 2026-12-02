@@ -1,5 +1,11 @@
 # AGENTS.md — NetSight（NAMS）项目开发上下文
 
+> **【2026-12-02 事件类型枚举补充网关离线/恢复 · 已部署 115 测试环境】**：网关离线/恢复事件（`gateway_offline`/`gateway_recovered`）已落库，但前端各页面事件类型下拉/文案/标签未覆盖，界面筛不出、展示英文编码。决策：网关事件**仅落库不推送**，不新增规则/模板/通道。
+> - **改动**（4 文件，纯新增 14 行）：`alert/event/index.vue` 下拉 `eventTypeOptions` + 文案 `eventTypeText` + 标签 `eventTypeTag` 补网关两类（离线 danger / 恢复 success）；`alert/rule/index.vue` 仅补文案/标签兜底，**规则下拉不加网关类型**（不配置推送）；`dashboard/index.vue`、`Board.vue` 的 `TYPE_MAP` 补网关文案。通知日志页为自由输入框、无枚举，未改。
+> - **部署**：仅前端 dist 上传 115.159.194.149 `/opt/nams-ui/dist`，后端未重启；旧包备份 `/opt/nams-ui/dist.bak-wechat-mp-20261202-215311`。
+> - **验证**：新 dist 含「网关离线/网关恢复」文案与 `gateway_offline/gateway_recovered` 编码（文案各命中 4 个 JS、编码各 7 处）；`/`、`/alert/event`、`/alert/rule`、`/alert/log` 均 200；库内网关事件 offline=8 / recovered=8（租户 34，网关名/IP/级别齐全）。后端事件查询为既有等值筛选、本轮零改动。
+> - **回滚**：将备份 `dist.bak-wechat-mp-20261202-215311` 换回 `/opt/nams-ui/dist`。
+
 > **【2026-12-02 网关本地总览离线残留修复 · 已部署 10.200.0.2 并验证】**：边缘网关本地管理页状态总览把已删除设备的残留运行态计入离线（修复前 total=94/online=7/offline=87，清单仅 7 台）。根因：`RuntimeState.deviceStates` 只在快照轮次 upsert，从未清理已不在清单的设备；本地删除后残留状态未修剪。
 > - **改动**：`RuntimeState.pruneInactive(activeCodes)` 以当前清单为准修剪缓存（清单为空清空全部）；`SnapshotCollector` 每轮采集前先修剪；`LocalDeviceService.delete/clearAll` 删除后立即清理残留；补 `RuntimeStateTest`（2）与删除清理用例，网关模块 12 用例 0 失败 0 错误。
 > - **部署**：网关 10.200.0.2（ok-MINI-1900A，Ubuntu22.04/Java21），旧 jar 备份 `/opt/nams-gateway/backups/nams-agent.jar.bak-20261202200408`（20,206,323 B，sha256 前缀 `0fe2f910`）；新 jar 20,207,279 B（sha256 前缀 `7846c202`），`systemctl restart nams-agent` 后 PID 6219，8081/18080 监听，启动 9.999 秒。

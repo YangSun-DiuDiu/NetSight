@@ -1,5 +1,11 @@
 # AGENTS.md — NetSight（NAMS）项目开发上下文
 
+> **【2026-12-02 网关本地总览离线残留修复 · 已部署 10.200.0.2 并验证】**：边缘网关本地管理页状态总览把已删除设备的残留运行态计入离线（修复前 total=94/online=7/offline=87，清单仅 7 台）。根因：`RuntimeState.deviceStates` 只在快照轮次 upsert，从未清理已不在清单的设备；本地删除后残留状态未修剪。
+> - **改动**：`RuntimeState.pruneInactive(activeCodes)` 以当前清单为准修剪缓存（清单为空清空全部）；`SnapshotCollector` 每轮采集前先修剪；`LocalDeviceService.delete/clearAll` 删除后立即清理残留；补 `RuntimeStateTest`（2）与删除清理用例，网关模块 12 用例 0 失败 0 错误。
+> - **部署**：网关 10.200.0.2（ok-MINI-1900A，Ubuntu22.04/Java21），旧 jar 备份 `/opt/nams-gateway/backups/nams-agent.jar.bak-20261202200408`（20,206,323 B，sha256 前缀 `0fe2f910`）；新 jar 20,207,279 B（sha256 前缀 `7846c202`），`systemctl restart nams-agent` 后 PID 6219，8081/18080 监听，启动 9.999 秒。
+> - **验证**：`/local/api/overview` total=7/online=7/offline=0，`/local/api/devices` 清单 7 台 revision=103，残留离线已消除；清单同步成功 devices=7。未在生产真机删除设备实测（本地清单全量上报云端，删除会覆盖云端清单），运行态修剪路径由单元测试覆盖。
+> - **回滚**：恢复上述 jar 备份后 `systemctl restart nams-agent`。提交 commit `7ec783f`（`feature/wechat-mp-full-support`），已推 GitHub origin；敏感 token/密码未写入文档与提交。
+
 > **【2026-11-29 边缘网关在线判定 P0 部署 · 已在测试环境验证】**：本轮源码为 worktree `D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support`（分支 `feature/wechat-mp-full-support`），不是 `D:\gitee\gitee\NetSight1.0` 的 master。在线判定统一改为“网关只上报心跳、云端以 `last_heartbeat_time` 为唯一事实源”：90 秒内在线，90 秒～5 分钟为心跳异常，超过 5 分钟离线，`status=0` 为禁用；列表、筛选、驾驶舱统计全部按时间实时计算，`online_status` 仅作缓存。
 > - **云端 115.159.194.149**：后端 jar 已替换（SHA256 `11279cacadd81f58ca7d6ea41d359a2041bc4a3a2001432cd609e72c35bc097d`），备份 `/opt/nams-server/backups/netsight-server.jar.bak-20261129184734`，配置备份 `/opt/nams-server/backups/conf-20261129184734/nams.env`；SQL `netsight-upgrade-v1.3.3-edge-online-heartbeat.sql` 已执行，索引 `idx_edge_gateway_last_heartbeat(last_heartbeat_time)` 已建立；前端 dist 已替换，备份 `/opt/nams-ui/backups/dist-20261129185257`，旧目录 `/opt/nams-ui/dist.old-20261129185257`。
 > - **网关 192.168.1.199**：`nams-agent.jar` 已替换（SHA256 `e85aa356f60c41c32adaa995b7b5ee2a9fdaf3e075373a7425d4859226928146`），备份 `/opt/nams-gateway/backups/nams-agent.jar.bak-20261129185314`，配置备份 `/opt/nams-gateway/backups/conf-20261129185314.tar.gz`；`config.json`/`mapping.json` 哈希未变，清单 revision=9、设备 87 台，InventorySync 正常。

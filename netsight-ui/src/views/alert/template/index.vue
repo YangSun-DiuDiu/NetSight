@@ -121,7 +121,7 @@
               <el-input v-if="showWechatJson" type="textarea" :rows="6" readonly :value="wechatJsonPreview" style="margin-top:8px" />
               <div v-pre style="font-size:12px;color:#909399;line-height:1.5;margin-top:6px;">
                 字段名须匹配微信模板字段（thing/phrase/character_string/number/amount/date/time 等），变量可用
-                {{device_name}}、{{device_no}}、{{event_state}}、{{event_title}}、{{severity_text}}、{{location}}、{{content}}、{{time}}
+                {{device_name}}、{{device_ip}}、{{event_state}}、{{event_title}}、{{severity_text}}、{{location}}、{{content}}、{{time}}
               </div>
             </div>
           </el-form-item>
@@ -264,7 +264,7 @@ export default {
       return [
         { key: 'thing2', value: '{{device_name}}', defaultValue: '未知设备' },
         { key: 'phrase9', value: '{{event_state}}', defaultValue: '告警' },
-        { key: 'character_string11', value: '{{device_no}}', defaultValue: '-' },
+        { key: 'character_string11', value: '{{device_ip}}', defaultValue: '-' },
         { key: 'thing17', value: '{{location}}', defaultValue: '未登记位置' },
         { key: 'phrase20', value: '{{severity_text}}', defaultValue: '一般' }
       ]

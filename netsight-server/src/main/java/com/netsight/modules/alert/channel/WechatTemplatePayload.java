@@ -106,7 +106,7 @@ public class WechatTemplatePayload {
         List<Field> fields = new ArrayList<>();
         fields.add(new Field("thing2", "{{device_name}}", "未知设备"));
         fields.add(new Field("phrase9", "{{event_state}}", "告警"));
-        fields.add(new Field("character_string11", "{{device_no}}", "-"));
+        fields.add(new Field("character_string11", "{{device_ip}}", "-"));
         fields.add(new Field("thing17", "{{location}}", "未登记位置"));
         fields.add(new Field("phrase20", "{{severity_text}}", "一般"));
         return fields;

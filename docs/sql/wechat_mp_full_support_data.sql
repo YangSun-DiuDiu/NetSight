@@ -8,7 +8,7 @@
 
 -- 1. 修正现有设备离线微信模板（id=43, tenant_id=7）
 UPDATE notification_template
-SET content = '{"templateId":"-AItaLZ-5aAGMOxWJ4HHZ5y2AE0rt1DElL8nU0eS8-U","url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"设备离线"},{"key":"character_string11","value":"{{device_no}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
+SET content = '{"templateId":"-AItaLZ-5aAGMOxWJ4HHZ5y2AE0rt1DElL8nU0eS8-U","url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"设备离线"},{"key":"character_string11","value":"{{device_ip}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
     update_time = NOW()
 WHERE id = 43 AND tenant_id = 7;
 
@@ -16,7 +16,7 @@ WHERE id = 43 AND tenant_id = 7;
 INSERT INTO notification_template
   (tenant_id, template_code, template_name, channel_type, channel_id, content, enabled, create_time, update_time, del_flag)
 SELECT 7, 'tpl_device_line', '链路异常推送(微信公众号)', 'wechat', 7,
-       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"外线异常"},{"key":"character_string11","value":"{{device_no}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
+       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"外线异常"},{"key":"character_string11","value":"{{device_ip}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
        0, NOW(), NOW(), 0
 WHERE NOT EXISTS (
   SELECT 1 FROM notification_template
@@ -27,7 +27,7 @@ WHERE NOT EXISTS (
 INSERT INTO notification_template
   (tenant_id, template_code, template_name, channel_type, channel_id, content, enabled, create_time, update_time, del_flag)
 SELECT 7, 'tpl_device_recovered', '故障恢复推送(微信公众号)', 'wechat', 7,
-       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"已恢复"},{"key":"character_string11","value":"{{device_no}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"已恢复"}]}',
+       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"已恢复"},{"key":"character_string11","value":"{{device_ip}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"已恢复"}]}',
        0, NOW(), NOW(), 0
 WHERE NOT EXISTS (
   SELECT 1 FROM notification_template
@@ -38,7 +38,7 @@ WHERE NOT EXISTS (
 INSERT INTO notification_template
   (tenant_id, template_code, template_name, channel_type, channel_id, content, enabled, create_time, update_time, del_flag)
 SELECT 7, 'tpl_device_cpu_high', 'CPU过高推送(微信公众号)', 'wechat', 7,
-       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"CPU过高"},{"key":"character_string11","value":"{{device_no}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
+       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"CPU过高"},{"key":"character_string11","value":"{{device_ip}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
        0, NOW(), NOW(), 0
 WHERE NOT EXISTS (
   SELECT 1 FROM notification_template
@@ -49,7 +49,7 @@ WHERE NOT EXISTS (
 INSERT INTO notification_template
   (tenant_id, template_code, template_name, channel_type, channel_id, content, enabled, create_time, update_time, del_flag)
 SELECT 7, 'tpl_device_mem_high', '内存过高推送(微信公众号)', 'wechat', 7,
-       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"内存过高"},{"key":"character_string11","value":"{{device_no}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
+       '{"url":"http://www.netsightplus.cn/m/orders","fields":[{"key":"thing2","value":"{{device_name}}","default":"未知设备"},{"key":"phrase9","value":"{{event_state}}","default":"内存过高"},{"key":"character_string11","value":"{{device_ip}}","default":"-"},{"key":"thing17","value":"{{location}}","default":"未登记位置"},{"key":"phrase20","value":"{{severity_text}}","default":"一般"}]}',
        0, NOW(), NOW(), 0
 WHERE NOT EXISTS (
   SELECT 1 FROM notification_template

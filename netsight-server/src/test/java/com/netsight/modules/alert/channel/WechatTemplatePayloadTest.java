@@ -39,6 +39,32 @@ class WechatTemplatePayloadTest {
     }
 
     @Test
+    void deviceIpFieldRendersFromVars() {
+        String content = """
+                {"templateId":"tpl-ip","url":"http://x","fields":[
+                  {"key":"character_string11","value":"{{device_ip}}","default":"-"}
+                ]}
+                """;
+        SendRequest req = SendRequest.builder()
+                .content(content)
+                .contentVars(Map.of("device_ip", "10.200.0.88", "event_type", "device_offline"))
+                .bizId("b1").tenantId(7L).build();
+        WechatTemplatePayload.Rendered r = payload.render(req, "fallback");
+        assertEquals("10.200.0.88", r.data().get("character_string11").get("value"));
+    }
+
+    @Test
+    void fallbackDefaultFieldBindsDeviceIpNotDeviceNo() {
+        // 回落默认 5 字段时，编号栏固定取设备 IP；即使设备编号存在也不显示编号
+        SendRequest req = SendRequest.builder().content("")
+                .contentVars(Map.of("device_code", "DEV-001", "device_ip", "10.200.0.88",
+                        "event_type", "device_offline"))
+                .build();
+        WechatTemplatePayload.Rendered r = payload.render(req, "tpl-43");
+        assertEquals("10.200.0.88", r.data().get("character_string11").get("value"));
+    }
+
+    @Test
     void truncatesByCodePoint() {
         assertEquals("12345", WechatTemplatePayload.cut("123456", 5));
         assertEquals(5, WechatTemplatePayload.cut("😀😀😀😀😀😀", 5)

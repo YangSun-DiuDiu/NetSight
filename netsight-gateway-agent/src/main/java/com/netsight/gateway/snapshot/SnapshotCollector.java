@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 状态快照采集与上报：每 30s 聚合设备状态 → POST /edge/report/status。
@@ -60,6 +61,10 @@ public class SnapshotCollector {
     @Scheduled(fixedDelay = 30000)
     public void collectAndReport() {
         List<MappingDevice> list = mappingSync.getDevices();
+        // 先以当前清单为准清理已删除/清空设备的残留状态，避免其被计入总数或离线数
+        runtimeState.pruneInactive(list.stream()
+                .map(MappingDevice::getDeviceCode)
+                .collect(Collectors.toSet()));
         if (list.isEmpty()) {
             log.debug("无纳管设备，跳过快照");
             return;

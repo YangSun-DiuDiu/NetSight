@@ -6,7 +6,9 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -143,6 +145,21 @@ public class RuntimeState {
 
     public void upsertDevice(DeviceState state) {
         deviceStates.put(state.getDeviceCode(), state);
+    }
+
+    /**
+     * 以当前纳管清单为准修剪状态缓存：移除已不在清单内（已删除/清空）的设备残留状态。
+     * <p>避免已删除设备在状态总览里被残留状态计入总数或离线数。</p>
+     *
+     * @param activeCodes 当前纳管设备编码集合；为空表示清单已清空，需清空全部缓存
+     */
+    public void pruneInactive(Collection<String> activeCodes) {
+        if (activeCodes == null || activeCodes.isEmpty()) {
+            deviceStates.clear();
+            return;
+        }
+        Set<String> active = Set.copyOf(activeCodes);
+        deviceStates.keySet().removeIf(code -> !active.contains(code));
     }
 
     public void setCacheQueueSize(long size) {

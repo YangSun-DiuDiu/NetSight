@@ -1,6 +1,7 @@
 package com.netsight.gateway.localapi;
 
 import com.netsight.gateway.core.ConfigHolder;
+import com.netsight.gateway.core.RuntimeState;
 import com.netsight.gateway.sync.InventorySync;
 import com.netsight.gateway.sync.LocalInventoryStore;
 import com.netsight.gateway.sync.MappingDevice;
@@ -13,6 +14,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -27,6 +29,7 @@ public class LocalDeviceService {
     private final LocalInventoryStore store;
     private final MappingSync mappingSync;
     private final InventorySync inventorySync;
+    private final RuntimeState runtimeState;
 
     public List<MappingDevice> list() {
         return store.read().getDevices();
@@ -85,6 +88,10 @@ public class LocalDeviceService {
             doc.getDevices().removeIf(d -> deviceCode.equals(d.getDeviceCode()));
             return null;
         });
+        // 立即清理被删设备的残留运行态，避免其在状态总览被计入总数/离线数
+        runtimeState.pruneInactive(store.read().getDevices().stream()
+                .map(MappingDevice::getDeviceCode)
+                .collect(Collectors.toSet()));
         refreshAndSync(last);
     }
 
@@ -96,6 +103,8 @@ public class LocalDeviceService {
             doc.getDevices().clear();
             return null;
         });
+        // 清单已清空，运行态缓存一并清空，避免残留设备计入离线
+        runtimeState.pruneInactive(Set.of());
         refreshAndSync(true);
     }
 

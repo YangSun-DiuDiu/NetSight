@@ -92,6 +92,26 @@
         <el-descriptions-item label="当前节点">{{ detail.bill.currentNode || '—' }}</el-descriptions-item>
         <el-descriptions-item label="备注">{{ detail.bill.remark || '—' }}</el-descriptions-item>
       </el-descriptions>
+
+      <!-- 备件出/入库业务明细 -->
+      <div v-if="detail.bizDetail && detail.bizDetail.items" style="margin-top:16px">
+        <div style="font-weight:600;margin-bottom:8px">备件明细</div>
+        <el-descriptions :column="2" size="small" border v-if="detail.bizDetail.request">
+          <el-descriptions-item label="申请单号">{{ detail.bizDetail.request.bizId }}</el-descriptions-item>
+          <el-descriptions-item label="关联工单">{{ detail.bizDetail.request.orderNo || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="发起人">{{ detail.bizDetail.request.applyUserName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="备注">{{ detail.bizDetail.request.remark || '—' }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table :data="detail.bizDetail.items" border size="mini" style="margin-top:10px">
+          <el-table-column label="备件编号" prop="partNo" width="140" />
+          <el-table-column label="备件名称" prop="partName" min-width="150" show-overflow-tooltip />
+          <el-table-column label="品牌" prop="brand" width="100" />
+          <el-table-column label="型号" prop="model" width="110" />
+          <el-table-column label="单位" prop="unit" width="70" align="center" />
+          <el-table-column label="数量" prop="quantity" width="70" align="center" />
+        </el-table>
+      </div>
+
       <h4 style="margin:16px 0 8px">流程历史</h4>
       <el-timeline v-if="detail.history && detail.history.length">
         <el-timeline-item

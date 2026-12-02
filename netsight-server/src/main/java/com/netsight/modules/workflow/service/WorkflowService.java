@@ -38,6 +38,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 审批工作流服务
@@ -78,6 +80,9 @@ public class WorkflowService {
     private final ApprovalBillMapper approvalBillMapper;
     private final JdbcTemplate jdbcTemplate;
     private final ApplicationEventPublisher eventPublisher;
+
+    /** 备件明细 JSON 解析（与备件模块同一 Jackson 包，避免循环依赖） */
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     // ==================== 流程定义 ====================
 
@@ -575,7 +580,11 @@ public class WorkflowService {
      * 用原生 JDBC 查询，避免 WorkflowService 反向依赖 InspectionService 形成循环依赖。
      */
     private Map<String, Object> loadBizDetail(ApprovalBill bill) {
-        if (!"inspection_task_confirm".equals(bill.getBizType())) {
+        String bizType = bill.getBizType();
+        if ("out_stock".equals(bizType) || "in_stock".equals(bizType)) {
+            return loadSpareDetail(bill);
+        }
+        if (!"inspection_task_confirm".equals(bizType)) {
             return null;
         }
         List<Map<String, Object>> tasks = jdbcTemplate.queryForList(
@@ -600,6 +609,95 @@ public class WorkflowService {
         Map<String, Object> detail = new HashMap<>();
         detail.put("task", task);
         detail.put("records", records);
+        return detail;
+    }
+
+    /**
+     * 备件出/入库审批明细：查申请单并关联备件库，补全编号/名称/型号/品牌/单位/数量。
+     * 申请单 items 仅存 partId + quantity，名称类字段实时关联 spare_part 组装，
+     * 避免审批人看到的单据只有备件 ID 与数量。用原生 JDBC，避免反向依赖备件服务形成循环依赖。
+     */
+    private Map<String, Object> loadSpareDetail(ApprovalBill bill) {
+        List<Map<String, Object>> requests = jdbcTemplate.queryForList(
+                "SELECT id, order_id AS orderId, order_no AS orderNo, biz_id AS bizId, " +
+                "apply_user_name AS applyUserName, approval_status AS approvalStatus, " +
+                "remark, items " +
+                "FROM spare_out_request WHERE biz_id = ? AND tenant_id = ? AND del_flag = '0' " +
+                "ORDER BY id DESC LIMIT 1",
+                bill.getBizId(), bill.getTenantId());
+        if (requests.isEmpty()) {
+            return null;
+        }
+        Map<String, Object> request = requests.get(0);
+
+        // 解析明细 JSON（partId + quantity）；解析失败返回空明细，不阻断审批详情展示
+        List<Map<String, Object>> items = new ArrayList<>();
+        List<Long> partIds = new ArrayList<>();
+        String itemsJson = request.get("items") == null ? null : String.valueOf(request.get("items"));
+        if (StringUtils.hasText(itemsJson)) {
+            try {
+                JsonNode root = OBJECT_MAPPER.readTree(itemsJson);
+                if (root != null && root.isArray()) {
+                    for (JsonNode node : root) {
+                        long pid = node.path("partId").asLong(0);
+                        if (pid <= 0) {
+                            continue;
+                        }
+                        partIds.add(pid);
+                        Map<String, Object> row = new HashMap<>();
+                        row.put("partId", pid);
+                        row.put("quantity", node.path("quantity").asInt(0));
+                        items.add(row);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[备件明细] 申请单 items 解析失败 bizId={}: {}", bill.getBizId(), e.getMessage());
+            }
+        }
+
+        // 关联备件库补全展示字段（占位符顺序：partId IN 在前，tenant_id 在后）
+        Map<Long, Map<String, Object>> partMap = new HashMap<>();
+        if (!partIds.isEmpty()) {
+            String placeholders = partIds.stream().map(id -> "?").collect(java.util.stream.Collectors.joining(","));
+            List<String> args = partIds.stream().map(String::valueOf).collect(java.util.stream.Collectors.toList());
+            args.add(String.valueOf(bill.getTenantId()));
+            List<Map<String, Object>> parts = jdbcTemplate.queryForList(
+                    "SELECT id, part_no AS partNo, part_type AS partType, brand, model, unit " +
+                    "FROM spare_part WHERE id IN (" + placeholders + ") AND tenant_id = ? AND del_flag = '0'",
+                    args.toArray());
+            for (Map<String, Object> part : parts) {
+                partMap.put(((Number) part.get("id")).longValue(), part);
+            }
+        }
+
+        for (Map<String, Object> row : items) {
+            Map<String, Object> part = partMap.get(row.get("partId"));
+            if (part == null) {
+                row.put("partNo", "—");
+                row.put("partName", "备件 #" + row.get("partId"));
+                row.put("brand", "—");
+                row.put("model", "—");
+                row.put("unit", "—");
+                continue;
+            }
+            String partType = part.get("partType") == null ? "" : String.valueOf(part.get("partType"));
+            String brand = part.get("brand") == null ? "" : String.valueOf(part.get("brand"));
+            String model = part.get("model") == null ? "" : String.valueOf(part.get("model"));
+            String partName = java.util.stream.Stream.of(partType, brand, model)
+                    .filter(s -> s != null && !s.isEmpty())
+                    .collect(java.util.stream.Collectors.joining(" "));
+            row.put("partNo", part.get("partNo"));
+            row.put("partName", partName.isEmpty() ? String.valueOf(part.get("partNo")) : partName);
+            row.put("brand", part.get("brand"));
+            row.put("model", part.get("model"));
+            row.put("unit", part.get("unit"));
+        }
+
+        // 原始 JSON 字符串不回传前端，明细以补全后的 items 为准
+        request.remove("items");
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("request", request);
+        detail.put("items", items);
         return detail;
     }
 

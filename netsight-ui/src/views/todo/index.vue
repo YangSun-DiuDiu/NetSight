@@ -132,6 +132,25 @@
         </el-table>
       </div>
 
+      <!-- 备件出/入库业务明细 -->
+      <div v-if="approveDetail.bizDetail && approveDetail.bizDetail.items" style="margin-top:16px">
+        <div style="font-weight:600;margin-bottom:8px">备件明细</div>
+        <el-descriptions :column="2" size="small" border v-if="approveDetail.bizDetail.request">
+          <el-descriptions-item label="申请单号">{{ approveDetail.bizDetail.request.bizId }}</el-descriptions-item>
+          <el-descriptions-item label="关联工单">{{ approveDetail.bizDetail.request.orderNo || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="发起人">{{ approveDetail.bizDetail.request.applyUserName || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="备注">{{ approveDetail.bizDetail.request.remark || '—' }}</el-descriptions-item>
+        </el-descriptions>
+        <el-table :data="approveDetail.bizDetail.items" border size="mini" style="margin-top:10px">
+          <el-table-column label="备件编号" prop="partNo" width="140" />
+          <el-table-column label="备件名称" prop="partName" min-width="150" show-overflow-tooltip />
+          <el-table-column label="品牌" prop="brand" width="100" />
+          <el-table-column label="型号" prop="model" width="110" />
+          <el-table-column label="单位" prop="unit" width="70" align="center" />
+          <el-table-column label="数量" prop="quantity" width="70" align="center" />
+        </el-table>
+      </div>
+
       <!-- 审批轨迹 -->
       <div v-if="approveDetail.history && approveDetail.history.length" style="margin-top:16px">
         <div style="font-weight:600;margin-bottom:8px">审批轨迹</div>

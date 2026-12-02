@@ -33,7 +33,8 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 备品备件服务（库存 + 出入库流水 + 工单绑定）
- * 出入库类型：in 入库 / out 领用出库（关联工单） / return_in 返修入库 / repair 返修 / scrap 报废 / adjust 调整
+ * 出入库类型：out 领用出库（关联工单） / return_in 返修入库 / repair 返修 / scrap 报废 / adjust 调整；
+ * 采购入库（in）不在此直扣，统一走入库申请审批（spare_in_stock）。
  */
 @Slf4j
 @Service
@@ -90,9 +91,9 @@ public class SparePartService {
     public Long addPart(SparePart part) {
         part.setTenantId(SecurityUtils.getTenantId());
         part.setPartNo(genNo("SP"));
-        if (part.getQuantity() == null) {
-            part.setQuantity(0);
-        }
+        // 建档只登记备件主档，库存固定为 0；入库数量须经入库申请审批（spare_in_stock）后补充，
+        // 建档环节不允许直接带入初始库存，也不生成"初始入库"流水。
+        part.setQuantity(0);
         if (part.getStatus() == null) {
             part.setStatus("new");
         }
@@ -100,11 +101,6 @@ public class SparePartService {
             part.setSafeStock(0);
         }
         partMapper.insert(part);
-        // 初始入库流水
-        if (part.getQuantity() > 0) {
-            addRecord(part, "in", part.getQuantity(), null, null,
-                    "初始入库" + (StringUtils.hasText(part.getRemark()) ? "：" + part.getRemark() : ""));
-        }
         // 初始即低库存预警（方案10.4）
         checkLowStockAndNotify(part);
         return part.getId();
@@ -128,7 +124,9 @@ public class SparePartService {
     }
 
     /**
-     * 出入库操作：库存增减 + 流水落库 + 工单绑定（out 领用出库必填工单）
+     * 出入库操作：库存增减 + 流水落库 + 工单绑定（out 领用出库必填工单）。
+     * 对外台账直扣入口：采购入库（in）必须走入库申请审批（spare_in_stock），此入口直接登记库存会被拦截；
+     * 其余类型（出库/返修/返修入库/报废/调整）在此处理。
      *
      * @param partId    备件ID
      * @param recordType in/out/return_in/repair/scrap/adjust
@@ -139,6 +137,22 @@ public class SparePartService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void stock(Long partId, String recordType, Integer quantity, Long orderId, String orderNo, String remark) {
+        if ("in".equals(recordType)) {
+            throw new ServiceException(400, "采购入库须走入库申请审批，不能直接登记库存");
+        }
+        doStock(partId, recordType, quantity, orderId, orderNo, remark);
+    }
+
+    /**
+     * 审批链路内部出入库（SpareOutService 申请提交/审批通过后调用），
+     * 不做"入库须走审批"拦截，供入库申请等已纳入审批流程的场景使用。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void stockInternal(Long partId, String recordType, Integer quantity, Long orderId, String orderNo, String remark) {
+        doStock(partId, recordType, quantity, orderId, orderNo, remark);
+    }
+
+    private void doStock(Long partId, String recordType, Integer quantity, Long orderId, String orderNo, String remark) {
         SparePart part = checkTenantPart(partId);
         if (quantity == null || quantity <= 0) {
             throw new ServiceException(400, "数量必须大于0");

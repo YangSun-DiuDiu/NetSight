@@ -112,6 +112,7 @@
     <!-- 新增/修改备件弹窗 -->
     <el-dialog :title="form.id ? '修改备件' : '新增备件'" :visible.sync="open" width="640px" append-to-body :close-on-click-modal="false">
       <el-form ref="form" :model="form" :rules="rules" label-width="90px">
+        <el-alert title="备件先建档，初始库存为 0；入库数量经入库申请审批通过后补充。" type="info" :closable="false" show-icon style="margin-bottom:16px" />
         <el-row>
           <el-col :span="12">
             <el-form-item label="备件类型" prop="partType">
@@ -139,12 +140,7 @@
           </el-col>
         </el-row>
         <el-row>
-          <el-col :span="8">
-            <el-form-item label="数量" prop="quantity">
-              <el-input-number v-model="form.quantity" :min="0" style="width:100%" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="单位">
               <el-select v-model="form.unit" allow-create filterable style="width:100%">
                 <el-option label="台" value="台" />
@@ -155,7 +151,7 @@
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="8">
+          <el-col :span="12">
             <el-form-item label="安全库存">
               <el-input-number v-model="form.safeStock" :min="0" style="width:100%" />
             </el-form-item>
@@ -246,8 +242,7 @@ export default {
       form: {},
       rules: {
         partType: [{ required: true, message: '备件类型不能为空', trigger: 'change' }],
-        model: [{ required: true, message: '型号不能为空', trigger: 'blur' }],
-        quantity: [{ required: true, message: '数量不能为空', trigger: 'blur' }]
+        model: [{ required: true, message: '型号不能为空', trigger: 'blur' }]
       },
       stockOpen: false,
       stockForm: { recordType: 'out', quantity: 1, orderId: undefined, remark: '' },
@@ -295,7 +290,8 @@ export default {
     resetQuery() { this.resetForm('queryForm'); this.handleQuery() },
     handleAdd() {
       this.reset()
-      this.form = { quantity: 1, unit: '台', safeStock: 0, status: 'new' }
+      // 建档初始库存固定为 0，不在表单录入数量
+      this.form = { unit: '台', safeStock: 0, status: 'new' }
       this.open = true
     },
     handleUpdate(row) {

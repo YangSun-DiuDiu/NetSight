@@ -126,7 +126,7 @@ public class SpareOutService {
             if (quantity == null || quantity <= 0) {
                 throw new ServiceException(400, "入库数量必须大于0");
             }
-            sparePartService.stock(partId, "in", quantity, null, null,
+            sparePartService.stockInternal(partId, "in", quantity, null, null,
                     "入库申请 " + bizId + (StringUtils.hasText(remark) ? "：" + remark : ""));
         }
         // 2. 登记申请单（无工单关联）
@@ -172,7 +172,8 @@ public class SpareOutService {
         if (!STATUS_REJECTED.equals(request.getApprovalStatus())) {
             throw new ServiceException(400, "仅驳回状态的申请可重新提交，当前状态：" + request.getApprovalStatus());
         }
-        boolean isIn = request.getBizId() != null && request.getBizId().startsWith("IN-");
+        // 单号前缀：入库 IN + 时间戳，出库 OUT + 时间戳（无连字符），据此区分重提流程模板
+        boolean isIn = request.getBizId() != null && request.getBizId().startsWith("IN");
         ApprovalBill bill = workflowService.start(
                 isIn ? "spare_in_stock" : "spare_out_stock",
                 isIn ? "in_stock" : "out_stock",

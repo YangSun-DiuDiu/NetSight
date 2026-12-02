@@ -463,11 +463,16 @@ public class WorkOrderService {
      */
     @Transactional(rollbackFor = Exception.class)
     public ApprovalBill complete(Long id, String repairResult) {
+        return complete(id, repairResult, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public ApprovalBill complete(Long id, String repairResult, String repairPhotos) {
         WorkOrder order = checkTenantOrder(id);
         if (order.getStatus() != 1 && order.getStatus() != 2) {
             throw new ServiceException(500, "仅已派单/维修中状态可完工");
         }
-        boolean needAccept = workflowService.hasPublishedFlow(FLOW_WORKORDER_ACCEPT);
+        boolean needAccept = workflowService.hasPublishedFlow(FLOW_WORKORDER_ACCEPT, order.getTenantId());
         if (needAccept) {
             ApprovalBill pending = approvalBillMapper.selectOne(new LambdaQueryWrapper<ApprovalBill>()
                     .eq(ApprovalBill::getBizType, BIZ_WORKORDER_ACCEPT)
@@ -479,6 +484,7 @@ public class WorkOrderService {
                 throw new ServiceException("该工单已提交验收，请等待审批（审批单 #" + pending.getId() + "）");
             }
             order.setRepairResult(repairResult);
+            order.setRepairPhotos(repairPhotos);
             order.setRepairEndTime(LocalDateTime.now());
             if (order.getRepairStartTime() == null) {
                 order.setRepairStartTime(LocalDateTime.now());
@@ -495,6 +501,7 @@ public class WorkOrderService {
         }
         order.setStatus(3);
         order.setRepairResult(repairResult);
+        order.setRepairPhotos(repairPhotos);
         order.setRepairEndTime(LocalDateTime.now());
         if (order.getRepairStartTime() == null) {
             order.setRepairStartTime(LocalDateTime.now());

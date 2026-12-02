@@ -111,20 +111,25 @@ public class WorkflowService {
      * 防止超管代操作或租户切换时误用其它租户的流程。
      */
     public Definition getPublishedByFlowCode(String flowCode, Long tenantId) {
-        if (tenantId != null) {
-            Integer count = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM flow_definition " +
-                    "WHERE flow_code = ? AND tenant_id = ? AND is_publish = 1 AND activity_status = 1 AND del_flag = '0'",
-                    Integer.class, flowCode, String.valueOf(tenantId));
-            if (count == null || count == 0) {
-                throw new ServiceException("流程定义未找到或未发布：" + flowCode + "（租户" + tenantId + "）");
-            }
+        if (tenantId == null) {
+            return getPublishedByFlowCode(flowCode);
         }
-        Definition definition = getPublishedByFlowCode(flowCode);
-        if (tenantId != null && definition.getTenantId() != null
-                && !String.valueOf(tenantId).equals(String.valueOf(definition.getTenantId()))) {
-            throw new ServiceException("流程定义租户不匹配：" + flowCode
-                    + "（期望租户" + tenantId + "，实际租户" + definition.getTenantId() + "）");
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flow_definition " +
+                "WHERE flow_code = ? AND tenant_id = ? AND is_publish = 1 AND activity_status = 1 AND del_flag = '0'",
+                Integer.class, flowCode, String.valueOf(tenantId));
+        if (count == null || count == 0) {
+            throw new ServiceException("流程定义未找到或未发布：" + flowCode + "（租户" + tenantId + "）");
+        }
+        // 按 流程编码 + 租户 精确查询引擎定义：引擎 getPublishByFlowCode 不携带租户条件，
+        // 全表按编码可能命中其它租户模板，故这里用带 tenantId 的实体做 getOne 精确匹配。
+        FlowDefinition query = new FlowDefinition();
+        query.setFlowCode(flowCode);
+        query.setTenantId(String.valueOf(tenantId));
+        query.setIsPublish(1);
+        Definition definition = defService.getOne(query);
+        if (definition == null) {
+            throw new ServiceException("流程定义未找到或未发布：" + flowCode + "（租户" + tenantId + "）");
         }
         return definition;
     }
@@ -145,13 +150,12 @@ public class WorkflowService {
         }
         try {
             if (tenantId != null) {
+                // 按租户精确计数，避免引擎全表按编码命中其它租户模板
                 Integer count = jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM flow_definition " +
                         "WHERE flow_code = ? AND tenant_id = ? AND is_publish = 1 AND activity_status = 1 AND del_flag = '0'",
                         Integer.class, flowCode, String.valueOf(tenantId));
-                if (count == null || count == 0) {
-                    return false;
-                }
+                return count != null && count > 0;
             }
             return defService.getPublishByFlowCode(flowCode) != null;
         } catch (Exception e) {
@@ -663,18 +667,29 @@ public class WorkflowService {
         int skipped = 0;
 
         for (String flowCode : flowCodes) {
-            // 查源租户该流程定义：同编码可能存在多条历史/空定义，取已发布且节点最完整的一条作为模板源
+            // 查源租户该流程定义：同编码可能存在多条历史/空定义/脏副本，取已发布且节点最完整的一条作为模板源。
+            // node_cnt 只统计节点租户与定义租户一致的节点，排除节点租户错位的脏副本；HAVING 排除空骨架。
             List<Map<String, Object>> defs = jdbcTemplate.queryForList(
-                    "SELECT d.*, (SELECT COUNT(*) FROM flow_node n WHERE n.definition_id = d.id) AS node_cnt " +
+                    "SELECT d.*, (SELECT COUNT(*) FROM flow_node n WHERE n.definition_id = d.id " +
+                    "AND n.tenant_id = d.tenant_id) AS node_cnt " +
                     "FROM flow_definition d WHERE d.tenant_id = ? AND d.flow_code = ? AND d.del_flag = '0' " +
-                    "AND d.is_publish = 1 ORDER BY node_cnt DESC, d.id DESC LIMIT 1",
+                    "AND d.is_publish = 1 HAVING node_cnt > 0 ORDER BY node_cnt DESC, d.id DESC LIMIT 1",
                     srcTenant, flowCode);
             if (defs.isEmpty()) {
-                log.warn("[模板复制] 源租户[{}]未找到流程编码[{}]，跳过", srcTenant, flowCode);
+                log.warn("[模板复制] 源租户[{}]未找到节点完整的流程编码[{}]，跳过", srcTenant, flowCode);
                 continue;
             }
             Map<String, Object> def = defs.get(0);
             long oldDefId = ((Number) def.get("id")).longValue();
+
+            // 完整性校验：按 definition_id 统计源节点（不限节点 tenant，兼容历史脏 tenant 记录），
+            // 源节点为空则视为空骨架，不插入目标租户，避免复制出无法流转的空定义。
+            Integer srcNodeCnt = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM flow_node WHERE definition_id = ?", Integer.class, oldDefId);
+            if (srcNodeCnt == null || srcNodeCnt == 0) {
+                log.warn("[模板复制] 源定义[{}]（流程编码[{}]）节点为空，跳过，不复制空骨架", oldDefId, flowCode);
+                continue;
+            }
 
             // 查目标租户是否已有同 flowCode
             List<Map<String, Object>> existing = jdbcTemplate.queryForList(
@@ -689,8 +704,8 @@ public class WorkflowService {
                 }
                 // overwrite：先删目标租户该编码的旧定义（含节点/跳转）
                 long existId = ((Number) existing.get(0).get("id")).longValue();
-                jdbcTemplate.update("DELETE FROM flow_skip WHERE definition_id = ? AND tenant_id = ?", existId, tgtTenant);
-                jdbcTemplate.update("DELETE FROM flow_node WHERE definition_id = ? AND tenant_id = ?", existId, tgtTenant);
+                jdbcTemplate.update("DELETE FROM flow_skip WHERE definition_id = ?", existId);
+                jdbcTemplate.update("DELETE FROM flow_node WHERE definition_id = ?", existId);
                 jdbcTemplate.update("DELETE FROM flow_definition WHERE id = ? AND tenant_id = ?", existId, tgtTenant);
                 log.info("[模板复制] 目标租户[{}]已有流程[{}]，已删除旧版本准备覆盖", tgtTenant, flowCode);
             }
@@ -712,8 +727,8 @@ public class WorkflowService {
             // node_type 是 tinyint(1)，JDBC 可能映射为 Boolean（2 会被读成 true=1，导致 end 节点被当成审批节点），
             // 必须用 node_type + 0 强制取数值
             List<Map<String, Object>> nodes = jdbcTemplate.queryForList(
-                    "SELECT *, node_type + 0 AS node_type_num FROM flow_node WHERE definition_id = ? AND tenant_id = ?",
-                    oldDefId, srcTenant);
+                    "SELECT *, node_type + 0 AS node_type_num FROM flow_node WHERE definition_id = ?",
+                    oldDefId);
             for (Map<String, Object> node : nodes) {
                 jdbcTemplate.update(
                         "INSERT INTO flow_node (id, node_type, definition_id, node_code, node_name, permission_flag, " +
@@ -732,7 +747,7 @@ public class WorkflowService {
             // 跳转上的节点类型同为 tinyint(1)，同样用 + 0 取数值，避免 PASS/REJECT 判定错位
             List<Map<String, Object>> skips = jdbcTemplate.queryForList(
                     "SELECT *, now_node_type + 0 AS now_node_type_num, next_node_type + 0 AS next_node_type_num " +
-                    "FROM flow_skip WHERE definition_id = ? AND tenant_id = ?", oldDefId, srcTenant);
+                    "FROM flow_skip WHERE definition_id = ?", oldDefId);
             for (Map<String, Object> skip : skips) {
                 jdbcTemplate.update(
                         "INSERT INTO flow_skip (id, definition_id, now_node_code, now_node_type, next_node_code, " +

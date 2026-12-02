@@ -12,6 +12,7 @@ import org.dromara.warm.flow.core.entity.Definition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,7 +54,7 @@ class WorkflowServiceTenantFlowTest {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(0);
 
         ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.getPublishedByFlowCode("inspection_task_confirm_t17", 17L));
+                () -> service.getPublishedByFlowCode("inspection_task_confirm", 17L));
 
         assertTrue(ex.getMessage().contains("租户17"));
         verify(defService, never()).getPublishByFlowCode(anyString());
@@ -63,21 +64,44 @@ class WorkflowServiceTenantFlowTest {
     void returnsPublishedFlowWhenTenantDefinitionExists() {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(1);
         FlowDefinition definition = new FlowDefinition();
-        definition.setFlowCode("inspection_task_confirm_t17");
+        definition.setFlowCode("inspection_task_confirm");
         definition.setFlowName("点检任务确认");
         definition.setTenantId("17");
-        when(defService.getPublishByFlowCode("inspection_task_confirm_t17")).thenReturn(definition);
+        when(defService.getOne(any(FlowDefinition.class))).thenReturn(definition);
 
-        Definition result = service.getPublishedByFlowCode("inspection_task_confirm_t17", 17L);
+        Definition result = service.getPublishedByFlowCode("inspection_task_confirm", 17L);
 
         assertEquals("点检任务确认", result.getFlowName());
+        ArgumentCaptor<FlowDefinition> captor = ArgumentCaptor.forClass(FlowDefinition.class);
+        verify(defService).getOne(captor.capture());
+        assertEquals("17", captor.getValue().getTenantId());
+        assertEquals("inspection_task_confirm", captor.getValue().getFlowCode());
+        verify(defService, never()).getPublishByFlowCode(anyString());
+    }
+
+    @Test
+    void doesNotLeakOtherTenantDefinitionWhenScopedLookupEmpty() {
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(1);
+        when(defService.getOne(any(FlowDefinition.class))).thenReturn(null);
+
+        assertThrows(ServiceException.class,
+                () -> service.getPublishedByFlowCode("spare_out_stock", 34L));
+        verify(defService, never()).getPublishByFlowCode(anyString());
     }
 
     @Test
     void hasPublishedFlowIsTenantScoped() {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(0);
 
-        assertFalse(service.hasPublishedFlow("inspection_task_confirm_t17", 17L));
+        assertFalse(service.hasPublishedFlow("inspection_task_confirm", 17L));
+        verify(defService, never()).getPublishByFlowCode(anyString());
+    }
+
+    @Test
+    void hasPublishedFlowUsesTenantCountNotEngineLookup() {
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any(), any())).thenReturn(1);
+
+        assertTrue(service.hasPublishedFlow("work_order_accept", 34L));
         verify(defService, never()).getPublishByFlowCode(anyString());
     }
 
@@ -103,6 +127,23 @@ class WorkflowServiceTenantFlowTest {
         assertEquals(Integer.valueOf(1), item.get("isPublish"));
         assertTrue(item.containsKey("createTime"));
         assertFalse(item.containsKey("flow_code"));
+    }
+
+    @Test
+    void skipsEmptySkeletonSourceWithoutInsertingDefinition() {
+        java.util.Map<String, Object> def = new java.util.HashMap<>();
+        def.put("id", 2110639375763107842L);
+        def.put("flow_code", "spare_out_stock");
+        def.put("flow_name", "备件出库审批");
+        def.put("node_cnt", 0);
+        when(jdbcTemplate.queryForList(anyString(), any(Object[].class)))
+                .thenReturn(java.util.List.of(def));
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), any())).thenReturn(0);
+
+        int copied = service.copyFlowTemplatesSelectively(34L, java.util.List.of("spare_out_stock"), "skip");
+
+        assertEquals(0, copied);
+        verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
     }
 
     @Test

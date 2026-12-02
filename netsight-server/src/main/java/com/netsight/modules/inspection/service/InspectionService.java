@@ -63,8 +63,8 @@ public class InspectionService {
 
     /** 点检任务确认审批业务类型 */
     public static final String BIZ_INSPECTION_CONFIRM = "inspection_task_confirm";
-    /** 点检任务确认流程编码前缀（按租户隔离：inspection_task_confirm_t{tenantId}） */
-    public static final String FLOW_INSPECTION_CONFIRM_PREFIX = "inspection_task_confirm_t";
+    /** 点检任务确认流程编码（统一编码，与备件/工单同一套“租户1 预置模板 → 复制到其它租户”机制） */
+    public static final String FLOW_INSPECTION_CONFIRM = "inspection_task_confirm";
 
     // ==================== 点检项库 ====================
 
@@ -445,9 +445,9 @@ public class InspectionService {
             update.setRemark((String) body.get("remark"));
         }
 
-        // 点检完成即自动发起“点检任务确认”审批：流程编码按租户隔离，
+        // 点检完成即自动发起“点检任务确认”审批：统一编码，各租户从租户1 模板库复制本租户定义；
         // 未配置流程的租户保持原有“完成即结束”逻辑，不阻断点检提交。
-        String flowCode = FLOW_INSPECTION_CONFIRM_PREFIX + task.getTenantId();
+        String flowCode = FLOW_INSPECTION_CONFIRM;
         ApprovalBill bill = null;
         if (workflowService.hasPublishedFlow(flowCode, task.getTenantId())) {
             String title = "点检任务确认 - " + task.getTaskNo() + "（第" + attemptNo + "轮）";

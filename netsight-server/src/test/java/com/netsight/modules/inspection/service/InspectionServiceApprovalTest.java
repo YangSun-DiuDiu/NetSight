@@ -84,12 +84,12 @@ class InspectionServiceApprovalTest {
         task.setAssigneeName("租户管理员");
         when(taskMapper.selectById(301L)).thenReturn(task);
         when(recordMapper.insert(any(InspectionRecord.class))).thenReturn(1);
-        when(workflowService.hasPublishedFlow("inspection_task_confirm_t17", 17L)).thenReturn(true);
+        when(workflowService.hasPublishedFlow("inspection_task_confirm", 17L)).thenReturn(true);
 
         ApprovalBill bill = new ApprovalBill();
         bill.setId(901L);
         when(workflowService.startForTenant(eq(17L), eq(30L), eq("租户管理员"),
-                eq("inspection_task_confirm_t17"), eq("inspection_task_confirm"),
+                eq("inspection_task_confirm"), eq("inspection_task_confirm"),
                 eq("INSP20261118001"), anyString())).thenReturn(bill);
         when(taskMapper.updateById(any(InspectionTask.class))).thenReturn(1);
 
@@ -132,7 +132,7 @@ class InspectionServiceApprovalTest {
         loginUser.setIsSuperAdmin(true);
         when(taskMapper.selectById(302L)).thenReturn(task);
         when(recordMapper.insert(any(InspectionRecord.class))).thenReturn(1);
-        when(workflowService.hasPublishedFlow("inspection_task_confirm_t18", 18L)).thenReturn(false);
+        when(workflowService.hasPublishedFlow("inspection_task_confirm", 18L)).thenReturn(false);
         when(taskMapper.updateById(any(InspectionTask.class))).thenReturn(1);
 
         Map<String, Object> body = Map.of(

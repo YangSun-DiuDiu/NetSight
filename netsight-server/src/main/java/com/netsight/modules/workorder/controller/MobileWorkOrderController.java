@@ -9,6 +9,7 @@ import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.spare.entity.SparePart;
 import com.netsight.modules.spare.mapper.SparePartMapper;
 import com.netsight.modules.workorder.constant.WorkOrderStatus;
+import com.netsight.modules.workflow.entity.ApprovalBill;
 import com.netsight.modules.workorder.entity.Repairer;
 import com.netsight.modules.workorder.entity.WorkOrder;
 import com.netsight.modules.workorder.entity.WorkOrderPart;
@@ -17,6 +18,7 @@ import com.netsight.modules.workorder.mapper.WorkOrderMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderPartMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderRecordMapper;
 import com.netsight.modules.workorder.service.RepairerAccountResolver;
+import com.netsight.modules.workorder.service.WorkOrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +45,7 @@ public class MobileWorkOrderController {
     private final WorkOrderPartMapper orderPartMapper;
     private final RepairerAccountResolver repairerAccountResolver;
     private final SparePartMapper sparePartMapper;
+    private final WorkOrderService workOrderService;
 
     /**
      * 当前登录用户对应的维修人员（统一走 RepairerAccountResolver：
@@ -160,19 +163,12 @@ public class MobileWorkOrderController {
         }
         String photosJson = toJsonArray(photosObj);
 
-        // 更新工单
-        order.setStatus(3);
-        order.setRepairResult(repairResult);
-        order.setRepairPhotos(photosJson);
-        order.setRepairEndTime(LocalDateTime.now());
-        if (order.getRepairStartTime() == null) {
-            order.setRepairStartTime(LocalDateTime.now());
+        // 复用工单服务统一完工分支：已发布验收流程则发起审批并保持“待验收”，未发布则直接完工。
+        // 不再在移动端内联置为已完成，避免绕过完工验收审批。
+        ApprovalBill bill = workOrderService.complete(id, repairResult, photosJson);
+        if (bill != null) {
+            return R.ok("已提交完工验收，等待审批（审批单 #" + bill.getId() + "）", null);
         }
-        orderMapper.updateById(order);
-        addRecord(order, "complete", repairer.getName(), "完工：" + repairResult);
-
-        // 领用备件已迁移至出库申请审批链路（方案B）：提交即扣库存 + 审批存档。
-        // 工单备件由 /spare/out/request（领料申请）写入 work_order_part，完工不再内联扣库存。
         return R.ok("工单已完成", null);
     }
 

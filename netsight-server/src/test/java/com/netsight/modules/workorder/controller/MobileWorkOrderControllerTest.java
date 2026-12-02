@@ -7,6 +7,7 @@ import com.netsight.modules.workorder.mapper.WorkOrderMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderPartMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderRecordMapper;
 import com.netsight.modules.workorder.service.RepairerAccountResolver;
+import com.netsight.modules.workorder.service.WorkOrderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +28,7 @@ class MobileWorkOrderControllerTest {
     @Mock private WorkOrderPartMapper orderPartMapper;
     @Mock private RepairerAccountResolver repairerAccountResolver;
     @Mock private SparePartMapper sparePartMapper;
+    @Mock private WorkOrderService workOrderService;
 
     @AfterEach
     void tearDown() {
@@ -37,7 +39,7 @@ class MobileWorkOrderControllerTest {
     void currentRepairerDelegatesToResolver() {
         MobileWorkOrderController controller = new MobileWorkOrderController(
                 orderMapper, recordMapper, orderPartMapper, repairerAccountResolver,
-                sparePartMapper);
+                sparePartMapper, workOrderService);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(22L);
         loginUser.setTenantId(14L);

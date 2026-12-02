@@ -21,7 +21,6 @@
         <div class="menu-title">配置管理</div>
         <div class="menu-item" data-page="devices"><span class="ico">🖥️</span>设备管理</div>
         <div class="menu-item" data-page="video"><span class="ico">🎬</span>视频预览</div>
-        <div class="menu-item" data-page="links"><span class="ico">🔗</span>链路设置</div>
         <div class="menu-item" data-page="cloud"><span class="ico">☁️</span>云端设置</div>
         <div class="menu-title">系统</div>
         <div class="menu-item" data-page="system"><span class="ico">⚙️</span>系统</div>
@@ -35,7 +34,6 @@
         <span class="page-title" id="pageTitle">状态总览</span>
         <span class="spacer"></span>
         <span class="chip"><span class="dot" id="cloudDot"></span><span id="cloudText">云端检测中</span></span>
-        <span class="chip link">链路：<span id="linkText">-</span></span>
         <span class="chip"><span id="verText">v1.0.0</span></span>
         <button class="btn" onclick="doLogout()">退出</button>
       </header>
@@ -43,11 +41,10 @@
       <div class="content">
         <!-- 状态总览 -->
         <div class="page" id="page-overview">
-          <div class="grid c4">
+          <div class="grid c3">
             <div class="stat-card"><div class="label">设备总数</div><div class="value blue" id="devTotal">0</div></div>
             <div class="stat-card"><div class="label">在线</div><div class="value ok" id="devOnline">0</div></div>
             <div class="stat-card"><div class="label">离线</div><div class="value err" id="devOffline">0</div></div>
-            <div class="stat-card"><div class="label">链路异常</div><div class="value warn" id="devLine">0</div></div>
           </div>
           <div class="grid c3">
             <div class="card"><h3>网关信息</h3><div class="desc" id="gwDesc"></div></div>
@@ -110,16 +107,6 @@
               <button class="btn" onclick="hideDeviceDialog()">取消</button>
               <button class="btn primary" id="devSaveBtn" onclick="saveDevice()">保存</button>
             </div>
-          </div>
-        </div>
-
-        <!-- 链路设置 -->
-        <div class="page" id="page-links" style="display:none">
-          <div class="card"><h3>多链路配置（只读，云端/配置文件管理）</h3>
-            <table>
-              <thead><tr><th>链路类型</th><th>优先级</th><th>状态</th></tr></thead>
-              <tbody id="linkTable"><tr><td colspan="3" class="empty">加载中…</td></tr></tbody>
-            </table>
           </div>
         </div>
 

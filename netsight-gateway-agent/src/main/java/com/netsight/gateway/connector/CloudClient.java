@@ -189,7 +189,7 @@ public class CloudClient {
         return false;
     }
 
-    /** 构造多链路探测用请求头 map（LinkManager 复用） */
+    /** 构造云端请求鉴权头 */
     public Map<String, String> gatewayHeaders() {
         return Map.of(
                 "X-Gateway-Token", configHolder.getConfig().getCloud().getGatewayToken(),
@@ -216,21 +216,6 @@ public class CloudClient {
             return "";
         }
         return s.length() <= max ? s : s.substring(0, max) + "...";
-    }
-
-    /** 探测云端连通性（GET /actuator/health，用于 LinkManager） */
-    public boolean probeCloud(String baseUrl) {
-        try {
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl.replaceAll("/+$", "") + "/actuator/health"))
-                    .timeout(Duration.ofSeconds(4))
-                    .GET()
-                    .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
-            return resp.statusCode() == 200;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     /** 批量上报 JSON 构造辅助（供测试/脚本复用） */

@@ -21,10 +21,8 @@ public class RuntimeState {
 
     private static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    /** 云端连通性（由 LinkManager 周期探测刷新） */
+    /** 云端连通性（由心跳成功/失败刷新） */
     private final AtomicBoolean cloudConnected = new AtomicBoolean(false);
-    /** 当前生效链路 */
-    private volatile String currentLink = "unknown";
     /** 最近心跳时间 */
     private volatile String lastHeartbeatTime = "-";
     /** 最近一次心跳回执中的云端时间 */
@@ -135,11 +133,8 @@ public class RuntimeState {
         }
     }
 
-    public void markCloud(boolean connected, String link) {
+    public void markCloud(boolean connected) {
         cloudConnected.set(connected);
-        if (connected) {
-            currentLink = link;
-        }
     }
 
     public void setLastError(String msg) {
@@ -160,10 +155,6 @@ public class RuntimeState {
 
     public boolean isCloudConnected() {
         return cloudConnected.get();
-    }
-
-    public String getCurrentLink() {
-        return currentLink;
     }
 
     public String getLastHeartbeatTime() {
@@ -224,11 +215,5 @@ public class RuntimeState {
 
     public long offlineCount() {
         return deviceStates.values().stream().filter(d -> Boolean.FALSE.equals(d.getUp())).count();
-    }
-
-    public long lineAbnormalCount() {
-        return deviceStates.values().stream()
-                .filter(d -> Boolean.TRUE.equals(d.getUp()) && Boolean.TRUE.equals(d.getLineAbnormal()))
-                .count();
     }
 }

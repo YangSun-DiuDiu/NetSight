@@ -54,7 +54,7 @@ public class HeartbeatService {
         ok = ack != null && ack.online();
         if (ok) {
             runtimeState.markHeartbeat();
-            runtimeState.markCloud(true, runtimeState.getCurrentLink());
+            runtimeState.markCloud(true);
             runtimeState.setLastError("-");
             if (ack.serverTime() != null) {
                 try {
@@ -66,7 +66,7 @@ public class HeartbeatService {
                 }
             }
         } else {
-            runtimeState.markCloud(false, runtimeState.getCurrentLink());
+            runtimeState.markCloud(false);
             runtimeState.setLastError("云端不可达（心跳失败）");
         }
         log.debug("心跳上报: {} -> {}", ok ? "成功" : "失败", cfg.getCloud().getBaseUrl());

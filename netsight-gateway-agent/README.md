@@ -16,7 +16,6 @@
 | `snapshot`  | 状态快照采集：查 Prometheus device\_up /device\_line\_abnormal → 批量上报                                         |
 | `alerter`   | 本地 :18080 接收 AlertManager Webhook → 转投云端，失败落盘                                                         |
 | `queue`     | 断网缓存补传：cache/\*.json FIFO，retry\_max=5，超限丢弃                                                           |
-| `link`      | 多链路探测（骨架）：按优先级维护当前生效链路                                                                                |
 | `localapi`  | 本地管理接口（/local/api/\*）：登录 / 总览 / 设备 / 同步 / 日志 / 重启 / 改密                                                |
 | `web`       | 路由器风格管理页面静态资源（login.html/index.html）                                                                  |
 
@@ -94,8 +93,6 @@ systemctl daemon-reload && systemctl enable --now nams-agent
 ## 已知待办
 
 * 下行 WebSocket 指令通道（/ws/gateway）落地；
-
-* 多链路自动切换策略增强（断 30s 内切备份 + 切换事件上报）；
 
 * 告警接收：校验 AlertManager 签名 / 来源 IP 白名单（当前信任内网）。
 

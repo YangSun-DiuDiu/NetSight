@@ -105,7 +105,6 @@ public class LocalApiController {
         gateway.put("gatewayCode", cfg.getGatewayCode());
         gateway.put("gatewayName", cfg.getGatewayName());
         gateway.put("cloudConnected", runtimeState.isCloudConnected());
-        gateway.put("currentLink", runtimeState.getCurrentLink());
         gateway.put("lastHeartbeatTime", runtimeState.getLastHeartbeatTime());
         gateway.put("lastSnapshotTime", runtimeState.getLastSnapshotTime());
         gateway.put("lastError", runtimeState.getLastError());
@@ -127,7 +126,6 @@ public class LocalApiController {
         deviceStat.put("total", runtimeState.getDeviceStates().size());
         deviceStat.put("online", runtimeState.onlineCount());
         deviceStat.put("offline", runtimeState.offlineCount());
-        deviceStat.put("lineAbnormal", runtimeState.lineAbnormalCount());
         data.put("device", deviceStat);
 
         Map<String, Object> cloud = new LinkedHashMap<>();
@@ -161,11 +159,9 @@ public class LocalApiController {
             RuntimeState.DeviceState st = runtimeState.getDeviceStates().get(d.getDeviceCode());
             if (st != null) {
                 item.put("up", st.getUp());
-                item.put("lineAbnormal", st.getLineAbnormal());
                 item.put("collectedAt", st.getCollectedAt());
             } else {
                 item.put("up", null);
-                item.put("lineAbnormal", null);
                 item.put("collectedAt", "-");
             }
             items.add(item);
@@ -240,20 +236,6 @@ public class LocalApiController {
     public R<String> sync() {
         String result = mappingSync.reloadLocal();
         return R.ok(result);
-    }
-
-    /** 链路配置（只读展示） */
-    @GetMapping("/links")
-    public R<List<Map<String, Object>>> links() {
-        List<Map<String, Object>> list = new ArrayList<>();
-        for (ConfigHolder.Link l : configHolder.getConfig().getLinks()) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("type", l.getType());
-            item.put("priority", l.getPriority());
-            item.put("enabled", l.isEnabled());
-            list.add(item);
-        }
-        return R.ok(list);
     }
 
     /** 系统日志尾部 */

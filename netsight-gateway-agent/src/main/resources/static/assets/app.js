@@ -17,11 +17,10 @@ function bindMenu() {
       CURRENT_PAGE = page;
       document.querySelectorAll('.page').forEach(function (p) { p.style.display = 'none'; });
       document.getElementById('page-' + page).style.display = 'block';
-      var titles = { overview: '状态总览', devices: '设备管理', video: '视频预览', links: '链路设置', cloud: '云端设置', system: '系统' };
+      var titles = { overview: '状态总览', devices: '设备管理', video: '视频预览', cloud: '云端设置', system: '系统' };
       document.getElementById('pageTitle').textContent = titles[page] || '状态总览';
       if (page === 'devices') loadDevices();
       if (page === 'video') loadVideoPage();
-      if (page === 'links') loadLinks();
       if (page === 'cloud') loadCloudCfg();
       if (page === 'system') loadLogs();
     });
@@ -53,12 +52,10 @@ function loadOverview() {
     var txt = document.getElementById('cloudText');
     dot.className = 'dot ' + (gw.cloudConnected ? 'ok' : 'err');
     txt.textContent = gw.cloudConnected ? '云端已连接' : '云端离线';
-    document.getElementById('linkText').textContent = gw.currentLink || '-';
 
     document.getElementById('devTotal').textContent = dev.total;
     document.getElementById('devOnline').textContent = dev.online;
     document.getElementById('devOffline').textContent = dev.offline;
-    document.getElementById('devLine').textContent = dev.lineAbnormal;
 
     document.getElementById('gwDesc').innerHTML =
       kv('网关编码', gw.gatewayCode) + kv('网关名称', gw.gatewayName) +
@@ -114,8 +111,7 @@ function loadDevices() {
     }
     tb.innerHTML = items.map(function (d) {
       var badge = '<span class="badge gray">未采集</span>';
-      if (d.up === true && d.lineAbnormal === false) badge = '<span class="badge ok">在线</span>';
-      else if (d.up === true && d.lineAbnormal === true) badge = '<span class="badge warn">链路异常</span>';
+      if (d.up === true) badge = '<span class="badge ok">在线</span>';
       else if (d.up === false) badge = '<span class="badge err">离线</span>';
       return '<tr><td>' + esc(d.deviceCode) + '</td><td>' + esc(d.deviceName || '-') + '</td><td>' +
         esc(d.deviceIp || '-') + '</td><td>' + esc(d.deviceType || '-') + '</td><td>' +
@@ -224,23 +220,6 @@ function syncDevices(btn) {
     loadOverview();
   }).catch(function (e) { toast('同步失败: ' + e.message, false); })
     .finally(function () { if (btn) btn.disabled = false; });
-}
-
-/* ===== 链路设置 ===== */
-function loadLinks() {
-  api('/local/api/links').then(function (data) {
-    if (data.code !== 200) { return handleAuthError(data); }
-    var tb = document.getElementById('linkTable');
-    if (!data.data || data.data.length === 0) {
-      tb.innerHTML = '<tr><td colspan="3" class="empty">未配置多链路</td></tr>';
-      return;
-    }
-    var map = { wired: '有线网络', wifi: 'WiFi', '4g5g': '4G/5G' };
-    tb.innerHTML = data.data.map(function (l) {
-      return '<tr><td>' + (map[l.type] || l.type) + '</td><td>' + l.priority + '</td><td>' +
-        (l.enabled ? '<span class="badge ok">启用</span>' : '<span class="badge gray">停用</span>') + '</td></tr>';
-    }).join('');
-  }).catch(function (e) { toast('加载链路失败: ' + e.message, false); });
 }
 
 /* ===== 云端设置 ===== */

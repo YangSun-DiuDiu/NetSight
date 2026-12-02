@@ -717,3 +717,11 @@ etsight-server.jar（勿用 nams-server.jar 名）→ systemctl restart netsight
 * **并行支线（不属 master）**：维修人员账号绑定改造在 worktree `D:\gitee\worktrees\NetSight1.0-repairer-user-account-binding`，分支 `feature/repairer-user-account-binding`，base `04f8a2a`；Task 1–3 已提交（`e2d9eae`、`bcbd2a0`、`02c5582`），Task 4–7 未完成；该 worktree 仅有 `?? netsight-server/src/main/java/com/netsight/modules/workflow/enums/` scratch 目录（不提交）。本轮 master 提交未包含该支线，也未合并。
 * **远端分支现状（2026-11-08 核对）**：`origin/master = 49636ea`；`origin/main = 74b2955`（未随 master 更新）。如用户要求同步 main，需另行 `push origin master:main`（本轮未执行）。
 * **遗留风险（未处理）**：上述证书、明文 AppSecret、`wechat.env` 仍留在工作目录磁盘（未入库）；是否轮换 AppSecret、是否迁移到仓库外目录尚未执行。公众号后台模板 ID、IP 白名单等外部配置仍需按方案确认。
+
+## 复制模板弹窗字段契约修复（2026-12-02，115 测试环境已部署验证）
+
+* **现象**：流程审批 → 流程定义 →「复制模板到租户」弹窗，流程编码/名称/状态列空白，勾选后无法复制。
+* **根因**：`WorkflowService.listSourceTemplates()` 经 `JdbcTemplate.queryForList` 直接返回下划线列名 Map（`flow_code/flow_name/is_publish/create_time`），前端弹窗按驼峰 prop（`flowCode/flowName/isPublish`）取值导致取不到；且 `is_publish` 为 tinyint(1)，JDBC 映射为 Boolean，前端 `=== 1` 严格比较失效，已发布模板被误标草稿。租户下拉结构（PageResult.rows + 实体驼峰字段）本身正常，无需改。
+* **修复（后端，2 文件）**：`listSourceTemplates` 改为输出驼峰字段（`flowCode/flowName/category/version/isPublish/createTime/id`）；新增私有 `toIntFlag` 将 Boolean/Number 归一为 Integer 0/1；补单元测试 `sourceTemplateListReturnsCamelCaseKeys`（含 Boolean 输入归一断言）。
+* **验证**：工作流测试类 5/5 通过；115 后端重启健康 UP；超管（18667800006 / super_admin）实测 `GET /workflow/templates/source-list` 返回 7 条驼峰字段、`isPublish` 为数值 0/1；`/system/tenant/list` 25 个租户正常（已删租户经 @TableLogic 自动过滤）；已发布模板 flow_node/flow_skip 节点完整可拷。提交 `06bbaec`，已推送 `origin/feature/wechat-mp-full-support`。
+* **遗留（未改，既有设计）**：源列表展示草稿（is_publish=0），但复制后端源查询限定 `is_publish=1`，勾选草稿会被跳过；如需可复制草稿需另行改造。

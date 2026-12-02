@@ -225,7 +225,7 @@
 </template>
 
 <script>
-import { listPart, getPartStats, listPartTypes, listAvailableParts, addPart, updatePart, delPart, stockPart } from '@/api/spare/part'
+import { listPart, getPartStats, listPartTypes, listAvailableParts, addPart, updatePart, delPart, stockPart, requestOut, requestIn } from '@/api/spare/part'
 import { listOrder } from '@/api/workorder/order'
 import Pagination from '@/components/Pagination'
 
@@ -262,8 +262,8 @@ export default {
   computed: {
     stockAlert() {
       const t = {
-        in: '采购/退库入库，增加库存',
-        out: '领用出库并绑定工单，库存扣减',
+        in: '采购/退库入库，提交后进入入库审批，审批结果存档',
+        out: '领用出库并绑定工单，提交后进入出库审批，审批结果存档',
         repair: '换下的旧件送返修，状态变为返修中',
         return_in: '返修完成回库，状态变为已修复',
         scrap: '报废处理，从库存中核减'
@@ -343,14 +343,38 @@ export default {
     submitStock() {
       this.$refs['stockForm'].validate(valid => {
         if (!valid) return
-        stockPart({
-          partId: this.currentPart.id,
-          recordType: this.stockForm.recordType,
-          quantity: this.stockForm.quantity,
-          orderId: this.stockForm.orderId,
-          remark: this.stockForm.remark
-        }).then(() => {
-          this.$modal.msgSuccess('出入库操作完成')
+        const type = this.stockForm.recordType
+        const item = { partId: this.currentPart.id, quantity: this.stockForm.quantity }
+        let submitPromise
+        let successMsg
+        if (type === 'out') {
+          // 领用出库：走出库审批链路（申请单 + 审批单 + 流程实例）
+          submitPromise = requestOut({
+            orderId: this.stockForm.orderId,
+            items: [item],
+            remark: this.stockForm.remark
+          })
+          successMsg = '出库申请已提交，等待审批'
+        } else if (type === 'in') {
+          // 入库：走入库审批链路（仅设备管理员/超管可发起，后端 403 兜底）
+          submitPromise = requestIn({
+            items: [item],
+            remark: this.stockForm.remark
+          })
+          successMsg = '入库申请已提交，等待审批'
+        } else {
+          // 返修 / 返修入库 / 报废：台账直扣，不产生审批单
+          submitPromise = stockPart({
+            partId: this.currentPart.id,
+            recordType: type,
+            quantity: this.stockForm.quantity,
+            orderId: this.stockForm.orderId,
+            remark: this.stockForm.remark
+          })
+          successMsg = '出入库操作完成'
+        }
+        submitPromise.then(() => {
+          this.$modal.msgSuccess(successMsg)
           this.stockOpen = false
           this.getList()
           this.getStats()

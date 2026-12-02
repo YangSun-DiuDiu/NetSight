@@ -59,10 +59,28 @@ export function delPart(id) {
   }).then(res => res.data)
 }
 
-// 出入库操作
+// 出入库操作（台账直扣：返修/返修入库/报废）
 export function stockPart(data) {
   return request({
     url: '/spare/part/stock',
+    method: 'post',
+    data: data
+  }).then(res => res.data)
+}
+
+// 发起出库（领料）申请，走审批流程：{ orderId, items: [{partId, quantity}], remark }
+export function requestOut(data) {
+  return request({
+    url: '/spare/out/request',
+    method: 'post',
+    data: data
+  }).then(res => res.data)
+}
+
+// 发起入库申请，走审批流程：{ items: [{partId, quantity}], remark }
+export function requestIn(data) {
+  return request({
+    url: '/spare/in/request',
     method: 'post',
     data: data
   }).then(res => res.data)

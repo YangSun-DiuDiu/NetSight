@@ -121,7 +121,7 @@ public class ZlmClient {
     }
 
     /**
-     * 清理上一次进程残留的虚拟流。只处理 v_ 前缀，避免误删人工推流。
+     * 清理上一次进程残留的虚拟流。只处理 v_（实况）与 rb_（回放）前缀，避免误删人工推流。
      */
     public void closeVirtualStreams() {
         closeVirtualStreams(java.util.Set.of());
@@ -140,7 +140,7 @@ public class ZlmClient {
             }
             for (JsonNode item : data) {
                 String stream = item.path("stream").asText("");
-                if (stream.startsWith("v_") && !keep.contains(stream)) {
+                if ((stream.startsWith("v_") || stream.startsWith("rb_")) && !keep.contains(stream)) {
                     closeStream(stream);
                     log.info("已清理残留视频流: {}", stream);
                 }

@@ -156,6 +156,7 @@
         <select id="vcVendor" onchange="onVendorChange()">
           <option value="hikvision">海康 Hikvision</option>
           <option value="dahua">大华 Dahua</option>
+          <option value="uniview">宇视 Uniview</option>
           <option value="custom">自定义 RTSP 路径</option>
         </select>
       </div>
@@ -197,6 +198,38 @@
         <button class="btn" onclick="closeVideoDialog()">关闭</button>
       </div>
       <div class="video-tip">仅边缘局域网可访问；关闭页面或无人观看 60 秒后自动停流。</div>
+    </div>
+  </div>
+
+  <!-- 录像回放对话框 -->
+  <div class="dialog-mask" id="pbMask">
+    <div class="dialog video-dialog">
+      <h3 id="pbTitle">录像回放</h3>
+      <div class="form-row">
+        <div class="form-item"><label>开始日期</label><input type="date" id="pbStartDate"></div>
+        <div class="form-item"><label>开始时间</label><input type="time" id="pbStartTime" step="1"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-item"><label>结束日期</label><input type="date" id="pbEndDate"></div>
+        <div class="form-item"><label>结束时间</label><input type="time" id="pbEndTime" step="1"></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <button class="btn" onclick="pbQuick('today')">今天</button>
+        <button class="btn" onclick="pbQuick('yesterday')">昨天</button>
+        <button class="btn" onclick="pbQuick('last1h')">最近1小时</button>
+        <button class="btn" onclick="pbQuick('last24h')">最近24小时</button>
+      </div>
+      <div class="video-status" id="pbStatus">请选择回放时间段后点击播放</div>
+      <div class="video-box"><video id="pbPlayer" controls muted playsinline></video></div>
+      <div style="display:flex;gap:10px;margin-top:12px;align-items:center;flex-wrap:wrap">
+        <button class="btn primary" id="btnPbPlay" onclick="startPlayback()">▶ 播放</button>
+        <button class="btn" id="btnPbStop" onclick="stopPlayback()">⏹ 停止</button>
+        <button class="btn" id="btnPbMain" onclick="switchPbProfile('main')">主码流</button>
+        <button class="btn" id="btnPbSub" onclick="switchPbProfile('sub')">子码流</button>
+        <span style="flex:1"></span>
+        <button class="btn" onclick="closePlaybackDialog()">关闭</button>
+      </div>
+      <div class="video-tip">回放倍速、截图与录像片段定位列入二期；无人观看后自动停流。</div>
     </div>
   </div>
 

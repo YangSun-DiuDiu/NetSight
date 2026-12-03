@@ -339,6 +339,7 @@ function loadVideoPage() {
           if (ep.vendor !== 'custom' || ep.subPath) {
             buttons += ' <button class="btn" onclick="startVideoPreview(\'' + esc(d.deviceCode) + '\',\'sub\')">子码流</button>';
           }
+          buttons += ' <button class="btn" onclick="openPlaybackDialog(\'' + esc(d.deviceCode) + '\')">回放</button>';
         }
         return '<tr><td>' + esc(d.deviceCode) + '</td><td>' + esc(d.deviceName || '-') + '</td><td>' +
           esc(d.deviceIp || '-') + '</td><td>' + esc(d.brand || '-') + '</td><td>' +
@@ -378,6 +379,7 @@ function openVideoConfig(code) {
 function inferVendor(brand) {
   if (brand.indexOf('hik') >= 0 || brand.indexOf('海康') >= 0) return 'hikvision';
   if (brand.indexOf('dahua') >= 0 || brand.indexOf('大华') >= 0) return 'dahua';
+  if (brand.indexOf('uniview') >= 0 || brand.indexOf('宇视') >= 0) return 'uniview';
   return 'custom';
 }
 
@@ -391,6 +393,9 @@ function onVendorChange() {
   } else if (v === 'dahua') {
     main.placeholder = '/cam/realmonitor?channel=1&subtype=0（留空自动生成）';
     sub.placeholder = '/cam/realmonitor?channel=1&subtype=1（留空自动生成）';
+  } else if (v === 'uniview') {
+    main.placeholder = '/unicast/c1/s0/live（留空自动生成）';
+    sub.placeholder = '/unicast/c1/s1/live（留空自动生成）';
   } else {
     main.placeholder = '/live/channel1';
     sub.placeholder = '/live/channel1-sub';
@@ -535,4 +540,157 @@ window.addEventListener('beforeunload', function () {
     fetch('/local/api/video/session/' + encodeURIComponent(VIDEO_SESSION_ID),
       { method: 'DELETE', keepalive: true }).catch(function () {});
   }
+  if (PB_SESSION_ID) {
+    fetch('/local/api/video/session/' + encodeURIComponent(PB_SESSION_ID),
+      { method: 'DELETE', keepalive: true }).catch(function () {});
+  }
 });
+
+/* ===== 录像回放 ===== */
+var PB_CODE = null;
+var PB_PROFILE = 'main';
+var PB_SESSION_ID = null;
+var PB_PLAYER = null;
+
+function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+function pbFmtDate(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function pbFmtTime(d) { return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds()); }
+
+function pbStatus(msg) { document.getElementById('pbStatus').textContent = msg; }
+
+function pbSetWindow(start, end) {
+  document.getElementById('pbStartDate').value = pbFmtDate(start);
+  document.getElementById('pbStartTime').value = pbFmtTime(start);
+  document.getElementById('pbEndDate').value = pbFmtDate(end);
+  document.getElementById('pbEndTime').value = pbFmtTime(end);
+}
+
+function pbQuick(kind) {
+  var now = new Date();
+  var start = new Date(now.getTime());
+  var end = new Date(now.getTime());
+  if (kind === 'today') {
+    start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  } else if (kind === 'yesterday') {
+    var y = new Date(now.getTime() - 86400000);
+    start = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 0, 0, 0, 0);
+    end = new Date(y.getFullYear(), y.getMonth(), y.getDate(), 23, 59, 59, 0);
+  } else if (kind === 'last1h') {
+    start = new Date(now.getTime() - 3600000);
+  } else if (kind === 'last24h') {
+    start = new Date(now.getTime() - 24 * 3600000);
+  }
+  pbSetWindow(start, end);
+}
+
+function pbReadWindow() {
+  var sd = document.getElementById('pbStartDate').value;
+  var st = document.getElementById('pbStartTime').value;
+  var ed = document.getElementById('pbEndDate').value;
+  var et = document.getElementById('pbEndTime').value;
+  if (!sd || !st || !ed || !et) return { error: '请完整选择开始/结束日期与时间' };
+  var startStr = sd + ' ' + st;
+  var endStr = ed + ' ' + et;
+  var start = new Date(startStr.replace(/-/g, '/'));
+  var end = new Date(endStr.replace(/-/g, '/'));
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) return { error: '时间格式不正确' };
+  if (end <= start) return { error: '结束时间必须晚于开始时间' };
+  var now = new Date();
+  if (end > now) return { error: '回放结束时间不能晚于当前时间' };
+  var mins = (end - start) / 60000;
+  if (mins > 24 * 60) return { error: '单次回放区间不能超过 24 小时，请拆分时段' };
+  return { startStr: startStr, endStr: endStr };
+}
+
+function pbSetProfileButtons() {
+  document.getElementById('btnPbMain').className = 'btn' + (PB_PROFILE === 'main' ? ' primary' : '');
+  document.getElementById('btnPbSub').className = 'btn' + (PB_PROFILE === 'sub' ? ' primary' : '');
+}
+
+function openPlaybackDialog(code) {
+  var ep = videoConfigFor(code);
+  if (!ep || !ep.configured) { toast('请先配置视频接入', false); openVideoConfig(code); return; }
+  PB_CODE = code;
+  PB_PROFILE = 'main';
+  var d = VIDEO_DEVICES.filter(function (x) { return x.deviceCode === code; })[0];
+  document.getElementById('pbTitle').textContent = '录像回放 · ' + (d ? (d.deviceName || code) : code);
+  pbQuick('today');
+  pbSetProfileButtons();
+  pbStatus('请选择回放时间段后点击播放');
+  document.getElementById('pbMask').classList.add('show');
+  stopPlayback();
+}
+
+function startPlayback() {
+  if (!PB_CODE) return;
+  var w = pbReadWindow();
+  if (w.error) { pbStatus(w.error); toast(w.error, false); return; }
+  stopPlayback();
+  pbStatus('正在拉起回放流…（首次约 1-3 秒）');
+  document.getElementById('btnPbPlay').disabled = true;
+  api('/local/api/video/playback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceCode: PB_CODE, profile: PB_PROFILE, startTime: w.startStr, endTime: w.endStr })
+  }).then(function (data) {
+    document.getElementById('btnPbPlay').disabled = false;
+    if (data.code !== 200) { pbStatus(data.msg || '回放启动失败'); return; }
+    PB_SESSION_ID = data.data.sessionId;
+    pbPlayFlv(data.data.playUrl);
+  }).catch(function (e) {
+    document.getElementById('btnPbPlay').disabled = false;
+    pbStatus('回放启动失败: ' + e.message);
+  });
+}
+
+function pbPlayFlv(url) {
+  pbDestroyFlv();
+  try {
+    var lib = (typeof mpegts !== 'undefined' && mpegts.isSupported()) ? mpegts : null;
+    if (!lib) { pbStatus('当前浏览器不支持 HTTP-FLV 播放'); return; }
+    PB_PLAYER = lib.createPlayer(
+      { type: 'flv', url: url, isLive: true, hasAudio: true },
+      { enableWorker: false, enableStashBuffer: false, stashInitialSize: 128 }
+    );
+    PB_PLAYER.attachMediaElement(document.getElementById('pbPlayer'));
+    PB_PLAYER.on(lib.Events.ERROR, function (type, detail) { pbStatus('播放失败：' + detail); });
+    PB_PLAYER.on(lib.Events.METADATA_ARRIVED, function () { pbStatus('回放中'); });
+    PB_PLAYER.load();
+    var p = PB_PLAYER.play();
+    if (p && p.catch) {
+      p.catch(function () { pbStatus('已连接，点击视频区域允许播放'); });
+    }
+  } catch (e) {
+    pbStatus('播放器初始化失败：' + (e && e.message ? e.message : e));
+    pbDestroyFlv();
+  }
+}
+
+function pbDestroyFlv() {
+  if (PB_PLAYER) {
+    try { PB_PLAYER.pause(); PB_PLAYER.unload(); PB_PLAYER.detachMediaElement(); PB_PLAYER.destroy(); } catch (e) {}
+    PB_PLAYER = null;
+  }
+}
+
+function stopPlayback() {
+  if (PB_SESSION_ID) {
+    var id = PB_SESSION_ID;
+    PB_SESSION_ID = null;
+    api('/local/api/video/session/' + encodeURIComponent(id), { method: 'DELETE' }).catch(function () {});
+  }
+  pbDestroyFlv();
+}
+
+function closePlaybackDialog() {
+  stopPlayback();
+  pbStatus('已关闭');
+  document.getElementById('pbMask').classList.remove('show');
+}
+
+function switchPbProfile(profile) {
+  if (!PB_CODE || profile === PB_PROFILE) return;
+  PB_PROFILE = profile;
+  pbSetProfileButtons();
+  startPlayback();
+}

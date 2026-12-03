@@ -15,7 +15,7 @@ public class VideoEndpoint {
     private String deviceCode;
     private String deviceName;
     private boolean enabled = true;
-    /** hikvision | dahua | custom */
+    /** hikvision | dahua | uniview | custom */
     private String vendor = "custom";
     private String host;
     private int port = 554;
@@ -63,6 +63,9 @@ public class VideoEndpoint {
         if ("dahua".equalsIgnoreCase(vendor)) {
             return "/cam/realmonitor?channel=" + Math.max(1, channel) + "&subtype=" + (sub ? 1 : 0);
         }
+        if ("uniview".equalsIgnoreCase(vendor)) {
+            return "/unicast/c" + Math.max(1, channel) + "/s" + (sub ? 1 : 0) + "/live";
+        }
         String custom = sub ? subPath : mainPath;
         if (custom == null || custom.isBlank()) {
             return null;
@@ -74,7 +77,7 @@ public class VideoEndpoint {
         return transport == null || "tcp".equalsIgnoreCase(transport);
     }
 
-    private static String encodeUserInfo(String value) {
+    static String encodeUserInfo(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 }

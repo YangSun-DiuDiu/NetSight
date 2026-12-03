@@ -9,6 +9,8 @@ import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -121,6 +123,33 @@ public class VideoController {
         }
     }
 
+    /** 发起一次录像回放（按所选时间段拉取回放 RTSP 并转 FLV） */
+    @PostMapping("/playback")
+    public R<VideoSessionService.VideoPlayback> playback(@RequestBody PlaybackRequest req,
+                                                         HttpServletRequest request) {
+        if (req.getDeviceCode() == null || req.getDeviceCode().isBlank()) {
+            return R.fail(ResultCode.BAD_REQUEST, "deviceCode 不能为空");
+        }
+        LocalDateTime start;
+        LocalDateTime end;
+        try {
+            start = parseDateTime(req.getStartTime());
+            end = parseDateTime(req.getEndTime());
+        } catch (Exception e) {
+            return R.fail(ResultCode.BAD_REQUEST, "时间格式应为 yyyy-MM-dd HH:mm:ss");
+        }
+        String baseUrl = request.getScheme() + "://" + request.getServerName() + ":"
+                + settings.get().getPublicHttpPort();
+        try {
+            return R.ok(sessionService.playback(req.getDeviceCode(), req.getProfile(), start, end, baseUrl));
+        } catch (VideoSessionService.VideoException e) {
+            return R.fail(e.getCode(), e.getMessage());
+        } catch (Exception e) {
+            log.error("视频回放启动异常: {}", e.getMessage(), e);
+            return R.fail(ResultCode.VIDEO_ZLM_UNAVAILABLE, "视频回放启动异常");
+        }
+    }
+
     @DeleteMapping("/session/{sessionId}")
     public R<Void> close(@PathVariable String sessionId) {
         sessionService.close(sessionId);
@@ -134,6 +163,8 @@ public class VideoController {
         data.put("configured", settings.isUsable());
         data.put("zlmHealthy", zlmClient.isHealthy());
         data.put("activeSessions", sessionService.activeCount());
+        data.put("playbackSessions", sessionService.listSessions().stream()
+                .filter(s -> "playback".equals(s.get("mode"))).count());
         data.put("maxSessions", settings.get().getMaxSessions());
         data.put("sessions", sessionService.listSessions());
         return R.ok(data);
@@ -161,6 +192,13 @@ public class VideoController {
 
     private static String str(Object v) {
         return v == null ? null : String.valueOf(v);
+    }
+
+    private static LocalDateTime parseDateTime(String s) {
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        return LocalDateTime.parse(s.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
     }
 
     private static Map<String, Object> hookOk() {
@@ -212,8 +250,8 @@ public class VideoController {
             return "通道号必须在 1-256";
         }
         String vendor = req.getVendor() == null ? "custom" : req.getVendor();
-        if (!List.of("hikvision", "dahua", "custom").contains(vendor)) {
-            return "视频厂商只支持 hikvision/dahua/custom";
+        if (!List.of("hikvision", "dahua", "uniview", "custom").contains(vendor)) {
+            return "视频厂商只支持 hikvision/dahua/uniview/custom";
         }
         if ("custom".equals(vendor)
                 && (req.getMainPath() == null || req.getMainPath().isBlank())
@@ -231,5 +269,15 @@ public class VideoController {
     public static class PreviewRequest {
         private String deviceCode;
         private String profile = "main";
+    }
+
+    @Data
+    public static class PlaybackRequest {
+        private String deviceCode;
+        private String profile = "main";
+        /** 回放开始时间，格式 yyyy-MM-dd HH:mm:ss */
+        private String startTime;
+        /** 回放结束时间，格式 yyyy-MM-dd HH:mm:ss */
+        private String endTime;
     }
 }

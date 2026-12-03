@@ -1,7 +1,12 @@
 package com.netsight.modules.workorder.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.LoginUser;
+import com.netsight.modules.alert.entity.EventRecord;
+import com.netsight.modules.alert.entity.NotificationContact;
+import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.mapper.NotificationContactMapper;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.system.entity.SysUser;
@@ -16,20 +21,28 @@ import com.netsight.modules.workorder.mapper.RepairerMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderPartMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderRecordMapper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.Collections;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,6 +63,14 @@ class WorkOrderServiceTest {
 
     @BeforeEach
     void setUp() {
+        // 纯 Mockito 单测无 Spring 容器，需手动初始化相关实体的 MyBatis-Plus TableInfo，
+        // 否则 LambdaQueryWrapper.eq(Entity::getXxx, ...) 构造时会抛
+        // "can not find lambda cache for this entity"
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, WorkOrder.class);
+        TableInfoHelper.initTableInfo(assistant, Repairer.class);
+        TableInfoHelper.initTableInfo(assistant, NotificationRule.class);
+        TableInfoHelper.initTableInfo(assistant, NotificationContact.class);
         service = new WorkOrderService(orderMapper, recordMapper, orderPartMapper,
                 repairerMapper, ruleMapper, contactMapper, notifier, workflowService,
                 approvalBillMapper, sysUserMapper);
@@ -137,5 +158,73 @@ class WorkOrderServiceTest {
         assertEquals("更换线路", order.getRepairResult());
         assertEquals("[\"p1.jpg\"]", order.getRepairPhotos());
         assertEquals("完工待验收", order.getRemark());
+    }
+
+    @Test
+    void autoAssignsMatchingRepairerAndBackfillsNameAndDispatchTime() {
+        EventRecord event = offlineEvent();
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationRule rule = new NotificationRule();
+        rule.setTenantId(34L);
+        rule.setEventType("device_offline");
+        rule.setEnabled(1);
+        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15]}");
+        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
+
+        NotificationContact contact = new NotificationContact();
+        contact.setTenantId(34L);
+        contact.setId(15L);
+        contact.setMobile("13362489328");
+        contact.setStatus(1);
+        when(contactMapper.selectOne(any())).thenReturn(contact);
+
+        Repairer repairer = new Repairer();
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        repairer.setPhone("13362489328");
+        repairer.setStatus(1);
+        when(repairerMapper.selectOne(any())).thenReturn(repairer);
+
+        service.autoCreateFromEvent(event);
+
+        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(orderMapper).insert(captor.capture());
+        WorkOrder order = captor.getValue();
+        assertEquals(26L, order.getRepairerId());
+        assertEquals("陈国锋", order.getRepairerName());
+        assertNotNull(order.getDispatchTime());
+        assertEquals(1, order.getStatus());
+    }
+
+    @Test
+    void unmatchedEventStaysPendingWithoutAssigneeFields() {
+        EventRecord event = offlineEvent();
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+        when(ruleMapper.selectList(any())).thenReturn(Collections.emptyList());
+
+        service.autoCreateFromEvent(event);
+
+        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(orderMapper).insert(captor.capture());
+        WorkOrder order = captor.getValue();
+        assertEquals(0, order.getStatus());
+        assertNull(order.getRepairerId());
+        assertNull(order.getRepairerName());
+        assertNull(order.getDispatchTime());
+    }
+
+    private EventRecord offlineEvent() {
+        EventRecord event = new EventRecord();
+        event.setId(1L);
+        event.setTenantId(34L);
+        event.setEventType("device_offline");
+        event.setDeviceIp("192.168.254.120");
+        event.setDeviceName("仓库1");
+        event.setDeviceType("camera");
+        event.setSeverity("critical");
+        event.setContent("设备离线");
+        return event;
     }
 }

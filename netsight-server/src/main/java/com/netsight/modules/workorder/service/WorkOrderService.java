@@ -273,10 +273,13 @@ public class WorkOrderService {
         // 【微信告警直达接单】解析该租户 device_offline/line_abnormal 规则的接收人，
         // 若接收人手机号能与本租户维修人员档案精确匹配，则建单即指派（status=1 待接单），
         // 使维修人员从微信公众号「查看详情」进入 H5 待接单列表时能直接看到并接单；
+        // 命中时同步回填维修人姓名与指派时间，字段口径与人工派单保持一致；
         // 未命中则保持 status=0，仍走管理员派单流程（不改变原有审核路径）。
         Repairer assignee = resolveAlertAssignee(event);
         if (assignee != null) {
             order.setRepairerId(assignee.getId());
+            order.setRepairerName(assignee.getName());
+            order.setDispatchTime(LocalDateTime.now());
             order.setStatus(1);
         } else {
             order.setStatus(0);

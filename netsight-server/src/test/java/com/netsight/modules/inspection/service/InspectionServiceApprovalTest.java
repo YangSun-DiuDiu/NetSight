@@ -100,6 +100,7 @@ class InspectionServiceApprovalTest {
                 "taskId", 301L,
                 "remark", "提交点检",
                 "repairMode", 0,
+                "photos", List.of("/upload/a.jpg"),
                 "items", List.of(Map.of(
                         "itemId", 11L,
                         "itemName", "机房温度",
@@ -141,6 +142,7 @@ class InspectionServiceApprovalTest {
         Map<String, Object> body = Map.of(
                 "taskId", 302L,
                 "repairMode", 0,
+                "photos", List.of("/upload/b.jpg"),
                 "items", List.of(Map.of("itemId", 12L, "itemName", "UPS", "result", 0))
         );
 

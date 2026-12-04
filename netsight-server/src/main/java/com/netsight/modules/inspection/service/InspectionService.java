@@ -39,11 +39,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * 点检巡检服务
@@ -71,6 +73,9 @@ public class InspectionService {
     public static final String BIZ_INSPECTION_CONFIRM = "inspection_task_confirm";
     /** 点检任务确认流程编码（统一编码，与备件/工单同一套“租户1 预置模板 → 复制到其它租户”机制） */
     public static final String FLOW_INSPECTION_CONFIRM = "inspection_task_confirm";
+
+    /** 照片等 JSON 序列化（Jackson 3.x，不用 fastjson） */
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     // ==================== 点检项库 ====================
 
@@ -482,8 +487,22 @@ public class InspectionService {
         String operator = currentUsername();
         String operatorRealName = currentRealName(operator);
         Long operatorId = SecurityUtils.getUserId();
+
+        // 现场照片必传：整任务至少一张（PC/H5 同口径）；顶层与各点检项的照片一并收集
+        List<String> allPhotos = new ArrayList<>();
+        collectPhotoUrls(body.get("photos"), allPhotos);
+        for (Map<String, Object> it : items) {
+            collectPhotoUrls(it.get("photos"), allPhotos);
+        }
+        if (allPhotos.isEmpty()) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "请上传现场照片");
+        }
+
         int abnormal = 0;
         Long orderId = null;
+        // 异常记录按设备ID分组：同设备多异常合并一单，跨设备各出一单
+        Map<Long, List<InspectionRecord>> abnormalGroups = new LinkedHashMap<>();
+        Map<Long, List<String>> abnormalNames = new LinkedHashMap<>();
         for (Map<String, Object> it : items) {
             InspectionRecord record = new InspectionRecord();
             record.setTenantId(task.getTenantId());
@@ -501,16 +520,46 @@ public class InspectionService {
             record.setRemark((String) it.getOrDefault("remark", ""));
             record.setOperatorId(operatorId);
             record.setOperatorName(operator);
+            // 设备锚点与现场照片（JSON 数组字符串）
+            if (it.get("deviceId") != null) {
+                record.setDeviceId(((Number) it.get("deviceId")).longValue());
+            }
+            Object photosObj = it.get("photos");
+            if (photosObj instanceof List && !((List<?>) photosObj).isEmpty()) {
+                try {
+                    record.setPhotos(OBJECT_MAPPER.writeValueAsString(photosObj));
+                } catch (Exception e) {
+                    log.warn("点检照片序列化失败 taskId={}: {}", taskId, e.getMessage());
+                    record.setPhotos(null);
+                }
+            }
             if (result == 1) {
                 abnormal++;
-                if (orderId == null && repairMode == 1) {
-                    // 首个异常项联动报修工单
-                    orderId = createRepairOrder(task, (String) it.getOrDefault("itemName", ""),
-                            (String) it.getOrDefault("remark", ""), operator);
-                }
-                record.setOrderId(orderId);
+                abnormalGroups.computeIfAbsent(record.getDeviceId(), k -> new ArrayList<>()).add(record);
+                abnormalNames.computeIfAbsent(record.getDeviceId(), k -> new ArrayList<>())
+                        .add((String) it.getOrDefault("itemName", ""));
             }
             recordMapper.insert(record);
+        }
+
+        // 异常联动报修：按设备分组建单；仅建单待人工派单，不调 dispatch、不触发派单通知
+        if (repairMode == 1 && !abnormalGroups.isEmpty()) {
+            List<InspectionTaskDevice> taskDevices = taskDeviceMapper.selectList(
+                    new LambdaQueryWrapper<InspectionTaskDevice>().eq(InspectionTaskDevice::getTaskId, taskId));
+            Map<Long, InspectionTaskDevice> deviceMap = taskDevices.stream()
+                    .collect(Collectors.toMap(InspectionTaskDevice::getDeviceId, d -> d, (a, b) -> a));
+            for (Map.Entry<Long, List<InspectionRecord>> entry : abnormalGroups.entrySet()) {
+                Long deviceId = entry.getKey();
+                InspectionTaskDevice snap = deviceId == null ? null : deviceMap.get(deviceId);
+                Long oid = createRepairOrder(task, deviceId, snap, abnormalNames.get(deviceId), operator);
+                for (InspectionRecord r : entry.getValue()) {
+                    r.setOrderId(oid);
+                    recordMapper.updateById(r);
+                }
+                if (orderId == null) {
+                    orderId = oid;
+                }
+            }
         }
         InspectionTask update = new InspectionTask();
         update.setId(taskId);
@@ -555,19 +604,60 @@ public class InspectionService {
         return result;
     }
 
-    /** 点检异常 → 生成报修工单（复用 WorkOrderService.addOrder，显式传入任务租户） */
-    private Long createRepairOrder(InspectionTask task, String itemName, String remark, String operator) {
+    /**
+     * 点检异常 → 按设备生成报修工单。
+     * 来源/故障类型标记 inspection，回链真实设备与点检任务；status=0 待人工派单。
+     * 仅调 addOrder 建单，不调 dispatch、不触发派单通知；人工派单走既有 WorkOrderService.dispatch 链路。
+     * 设备快照优先取任务-设备关联行；关联行缺失时从 deviceMapper 补查，查不到对应字段置空不阻断建单。
+     */
+    private Long createRepairOrder(InspectionTask task, Long deviceId, InspectionTaskDevice device,
+                                   List<String> abnormalItemNames, String operator) {
         WorkOrder order = new WorkOrder();
-        order.setSourceType("manual");
-        order.setFaultType("manual");
-        order.setDeviceName(task.getTargetName());
-        order.setDeviceType(task.getTargetType());
-        order.setDeviceLocation(task.getTargetLocation());
+        order.setSourceType("inspection");
+        order.setFaultType("inspection");
+        order.setDeviceId(deviceId);
+        order.setSourceBizId(task.getId());
         order.setSeverity("warning");
-        order.setDescription("点检异常报修：点检项【" + itemName + "】" + (StringUtils.hasText(remark) ? "，" + remark : "") + "（任务" + task.getTaskNo() + "）");
-        // 【加固】显式传任务所属租户：此前调无参 addOrder 取当前登录租户，超管（租户1）代执行其他租户点检任务时
-        // 异常报修工单会错误归属到超管租户（任务租户 ≠ 工单租户，数据错乱）；改传 task.getTenantId() 保证同租户闭环。
+        order.setStatus(0);
+        String deviceName;
+        if (device != null) {
+            order.setDeviceCode(device.getDeviceCode());
+            deviceName = device.getDeviceName();
+            order.setDeviceName(deviceName);
+            order.setDeviceIp(device.getDeviceIp());
+            order.setDeviceType(device.getDeviceType());
+            order.setDeviceLocation(device.getLocation());
+        } else {
+            Device d = deviceId == null ? null : deviceMapper.selectById(deviceId);
+            if (d != null) {
+                order.setDeviceCode(d.getDeviceCode());
+                deviceName = d.getDeviceName();
+                order.setDeviceName(deviceName);
+                order.setDeviceIp(d.getIpAddress());
+                order.setDeviceType(d.getDeviceType());
+                order.setDeviceLocation(d.getLocation());
+            } else {
+                deviceName = task.getTargetName();
+                order.setDeviceName(deviceName);
+            }
+        }
+        String itemsDesc = String.join("、", abnormalItemNames == null ? List.of() : abnormalItemNames);
+        order.setDescription("点检异常报修：设备【" + (StringUtils.hasText(deviceName) ? deviceName : "-")
+                + "】异常项【" + itemsDesc + "】（任务" + task.getTaskNo() + "）");
+        // 显式传任务所属租户：保证工单与点检任务同租户闭环
         return workOrderService.addOrder(order, task.getTenantId());
+    }
+
+    /** 从照片字段（List）收集非空照片 URL 到目标列表；兼容空值/非列表 */
+    @SuppressWarnings("unchecked")
+    private void collectPhotoUrls(Object photosObj, List<String> target) {
+        if (photosObj instanceof List) {
+            for (Object o : (List<?>) photosObj) {
+                if (o != null && StringUtils.hasText(o.toString())) {
+                    target.add(o.toString());
+                }
+            }
+        }
     }
 
     /** 任务统计（待执行/执行中/已完成/逾期/总数/异常数） */

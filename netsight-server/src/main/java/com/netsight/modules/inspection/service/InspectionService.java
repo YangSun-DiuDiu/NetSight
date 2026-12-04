@@ -30,6 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
@@ -244,8 +246,22 @@ public class InspectionService {
         for (InspectionTaskDevice d : devices) {
             taskDeviceMapper.insert(d);
         }
-        // 事务提交后通知执行人；通知失败不回滚任务（afterCommit 口径，详见 Task 3）
-        notifier.notifyTaskGenerated(task, plan.getPlanName(), devices.size(), targetDate);
+        // 事务提交后通知执行人；通知失败不回滚任务（afterCommit 口径）。
+        // 无活动事务同步（如直调/测试）时直接发送，保证通知不丢。
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        notifier.notifyTaskGenerated(task, plan.getPlanName(), devices.size(), targetDate);
+                    } catch (Exception e) {
+                        log.error("点检任务[{}]通知发送失败（不影响任务状态）: {}", task.getTaskNo(), e.getMessage());
+                    }
+                }
+            });
+        } else {
+            notifier.notifyTaskGenerated(task, plan.getPlanName(), devices.size(), targetDate);
+        }
         return 1;
     }
 

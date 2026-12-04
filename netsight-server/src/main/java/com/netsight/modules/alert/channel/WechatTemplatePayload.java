@@ -38,6 +38,7 @@ public class WechatTemplatePayload {
             Map.entry("device_cpu_high", "CPU过高"),
             Map.entry("device_mem_high", "内存过高"),
             Map.entry("order_dispatch", "待接单"),
+            Map.entry("inspection_dispatch", "待执行"),
             Map.entry("stock_low", "库存不足"),
             Map.entry("manual_notify", "通知")
     );
@@ -49,6 +50,7 @@ public class WechatTemplatePayload {
             Map.entry("device_cpu_high", "CPU使用率告警"),
             Map.entry("device_mem_high", "内存使用率告警"),
             Map.entry("order_dispatch", "工单派发"),
+            Map.entry("inspection_dispatch", "点检任务提醒"),
             Map.entry("stock_low", "备件库存预警"),
             Map.entry("manual_notify", "系统通知")
     );

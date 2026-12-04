@@ -101,11 +101,12 @@
           type="textarea"
           label="维修结果"
           placeholder="请描述维修过程和结果"
+          :readonly="readonly"
           required
         />
       </van-cell-group>
 
-      <div class="upload-section">
+      <div class="upload-section" v-if="!readonly">
         <div class="upload-label">维修照片（必传）</div>
         <van-uploader
           v-model="fileList"
@@ -116,7 +117,7 @@
         />
       </div>
 
-      <div class="upload-section">
+      <div class="upload-section" v-if="!readonly">
         <div class="upload-label">领料申请（提交后进入审批）</div>
         <van-cell title="选择备件" is-link @click="showPartPicker = true">
           <span v-if="selectedParts.length" class="part-selected">已选 {{ selectedParts.length }} 种备件</span>
@@ -166,8 +167,12 @@
         </van-cell-group>
       </div>
 
-      <div class="submit-bar">
+      <div class="submit-bar" v-if="!readonly">
         <van-button block class="lavender-btn" :loading="submitting" @click="submitComplete">提交完工</van-button>
+      </div>
+      <div class="readonly-tip" v-if="readonly">
+        <van-icon name="checked" class="readonly-tip-icon" />
+        <span>{{ readonlyTip }}</span>
       </div>
     </div>
 
@@ -216,6 +221,8 @@ export default {
       outRequests: [],
       outSubmitting: false,
       resubmittingBiz: '',
+      // 本次会话内已提交完工并进入待验收（后端工单仍为维修中，前端据此转只读）
+      pendingAccept: false,
       aiLoading: false,
       aiResult: null,
       aiForm: {
@@ -248,6 +255,23 @@ export default {
       if (this.aiResult.noHit) return 'badge-muted'
       if (!this.aiResult.aiUsed) return 'badge-fallback'
       return 'badge-ai'
+    },
+    // 只读态：本次会话已提交待验收、工单已完成、或后端标注“待验收”。验收驳回仍允许重新提交。
+    readonly() {
+      if (this.pendingAccept) return true
+      const s = this.order.status
+      if (s === 3) return true
+      if (s === 2) {
+        const text = this.order.statusText || ''
+        const remark = this.order.remark || ''
+        if (text.indexOf('待验收') >= 0) return true
+        if (remark.indexOf('验收驳回') === 0) return false
+      }
+      return false
+    },
+    readonlyTip() {
+      if (this.order.status === 3) return '工单已完成'
+      return '已提交完工，等待验收审批'
     }
   },
   created() {
@@ -262,6 +286,10 @@ export default {
         this.order = res.data.order
         this.records = res.data.records || []
         this.parts = res.data.parts || []
+        // 以后端工单状态为准，重置本次会话的待验收只读标记
+        this.pendingAccept = false
+        // 回填已提交的维修结果，只读态下原样展示
+        this.form.repairResult = this.order.repairResult || ''
         // 故障现象默认带入工单描述，维修人员可补充修改
         this.aiForm.question = this.order.description || ''
         if (this.order.repairPhotos) {
@@ -478,15 +506,14 @@ export default {
         this.submitting = false
         // 采用后端口径文案：验收分支“已提交完工验收，等待审批”，直接完工“工单已完成”
         Toast((res && res.msg) || '完工提交成功')
-        // 收口本地表单与已选备件，避免停留原页造成重复提交
-        this.form.repairResult = ''
-        this.fileList = []
-        this.selectedParts = []
-        // 验收通过前工单留在“维修中”，直接完工则进入“已完成”，据此回到对应列表页签
-        const tab = res && res.data && res.data.accepted ? '2' : '3'
-        setTimeout(() => {
-          this.$router.replace('/m/orders?status=' + tab)
-        }, 1000)
+        const accepted = !!(res && res.data && res.data.accepted)
+        if (accepted) {
+          // 验收分支：工单仍为维修中，停留详情页并将表单转为只读待验收
+          this.pendingAccept = true
+        } else {
+          // 直接完工：刷新详情进入已完成只读态
+          this.loadDetail()
+        }
       }).catch(err => {
         this.submitting = false
         Toast((err && (err.message || err.msg)) || '提交失败，请稍后重试')
@@ -807,6 +834,22 @@ export default {
 }
 .submit-bar {
   margin: 16px;
+}
+.readonly-tip {
+  margin: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #eef0ff;
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.readonly-tip-icon {
+  font-size: 18px;
 }
 
 /* Photos */

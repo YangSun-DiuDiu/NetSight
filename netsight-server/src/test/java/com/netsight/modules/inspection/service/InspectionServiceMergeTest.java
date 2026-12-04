@@ -112,5 +112,7 @@ class InspectionServiceMergeTest {
         assertEquals(102L, devices.get(1).getDeviceId());
         assertEquals("SW-101", devices.get(0).getDeviceCode());
         assertEquals("10.0.0.1", devices.get(0).getDeviceIp());
+        assertEquals("switch", devices.get(0).getDeviceType());
+        assertEquals("switch", devices.get(1).getDeviceType());
     }
 }

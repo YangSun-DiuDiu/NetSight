@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -153,6 +154,41 @@ class InspectionServiceRepairTest {
         // 不触发派单：WorkOrderService 只有 addOrder 被调，dispatch 从未被调
         verify(workOrderService, never()).dispatch(any(), any(), any());
         assertEquals(3, result.get("abnormalCount"));
+
+        // 设备级结果状态回写：两台异常设备均置 2，异常项名称汇总到关联行
+        assertEquals(2, dev1.getInspectStatus());
+        assertTrue(dev1.getAbnormalItems() != null && dev1.getAbnormalItems().contains("端口光功率"));
+        assertTrue(dev1.getAbnormalItems().contains("风扇状态"));
+        assertEquals(2, dev2.getInspectStatus());
+        verify(taskDeviceMapper, times(2)).updateById(any(InspectionTaskDevice.class));
+    }
+
+    @Test
+    void 全正常设备_回写正常状态且不建工单() {
+        InspectionTask task = new InspectionTask();
+        task.setId(503L);
+        task.setTenantId(34L);
+        task.setTaskNo("IN20261205003");
+        task.setStatus(1);
+        task.setAttemptNo(1);
+        when(taskMapper.selectById(503L)).thenReturn(task);
+
+        InspectionTaskDevice dev = device(503L, 103L, "核心交换机-3", "switch", "10.0.0.3", "机房B");
+        when(taskDeviceMapper.selectList(any())).thenReturn(List.of(dev));
+
+        Map<String, Object> body = new HashMap<>();
+        body.put("taskId", 503L);
+        body.put("repairMode", 1);
+        body.put("photos", List.of("/upload/c.jpg"));
+        body.put("items", List.of(item(5L, "端口光功率", 0, 103L, List.of("/upload/c.jpg"), "")));
+
+        Map<String, Object> result = service.submitTask(body);
+
+        assertEquals(0, result.get("abnormalCount"));
+        assertEquals(1, dev.getInspectStatus());
+        assertNull(dev.getAbnormalItems());
+        verify(workOrderService, never()).addOrder(any(), any());
+        verify(taskDeviceMapper, times(1)).updateById(any(InspectionTaskDevice.class));
     }
 
     @Test

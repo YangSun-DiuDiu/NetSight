@@ -280,7 +280,7 @@ public class InspectionService {
             d.setDeviceId((Long) t.get("id"));
             d.setDeviceCode((String) t.get("code"));
             d.setDeviceName((String) t.get("name"));
-            d.setDeviceType((String) t.get("targetType"));
+            d.setDeviceType((String) t.get("type"));
             d.setDeviceIp((String) t.get("ip"));
             d.setLocation((String) t.get("location"));
             d.setInspectStatus(0);
@@ -318,6 +318,7 @@ public class InspectionService {
                 m.put("code", d.getDeviceCode());
                 m.put("name", d.getDeviceName());
                 m.put("targetType", "device");
+                m.put("type", d.getDeviceType());
                 m.put("ip", d.getIpAddress());
                 m.put("location", d.getLocation());
                 result.add(m);
@@ -334,6 +335,7 @@ public class InspectionService {
                 m.put("code", d.getDeviceCode());
                 m.put("name", d.getDeviceName());
                 m.put("targetType", "device");
+                m.put("type", d.getDeviceType());
                 m.put("ip", d.getIpAddress());
                 m.put("location", d.getLocation());
                 result.add(m);
@@ -503,6 +505,8 @@ public class InspectionService {
         // 异常记录按设备ID分组：同设备多异常合并一单，跨设备各出一单
         Map<Long, List<InspectionRecord>> abnormalGroups = new LinkedHashMap<>();
         Map<Long, List<String>> abnormalNames = new LinkedHashMap<>();
+        // 全部已落库记录按设备ID分组（用于回写设备级结果状态；deviceId 为 null 归入兜底组）
+        Map<Long, List<InspectionRecord>> recordsByDevice = new LinkedHashMap<>();
         for (Map<String, Object> it : items) {
             InspectionRecord record = new InspectionRecord();
             record.setTenantId(task.getTenantId());
@@ -540,6 +544,7 @@ public class InspectionService {
                         .add((String) it.getOrDefault("itemName", ""));
             }
             recordMapper.insert(record);
+            recordsByDevice.computeIfAbsent(record.getDeviceId(), k -> new ArrayList<>()).add(record);
         }
 
         // 异常联动报修：按设备分组建单；仅建单待人工派单，不调 dispatch、不触发派单通知
@@ -561,6 +566,10 @@ public class InspectionService {
                 }
             }
         }
+
+        // 回写设备级结果状态：有提交记录的关联行按异常情况置 1 正常 / 2 异常；未提交设备保持 0 未检。
+        // 旧任务无关联行则跳过，不补造；deviceId 为 null 的兜底记录不强行匹配关联行。
+        writeBackDeviceStatus(taskId, recordsByDevice);
         InspectionTask update = new InspectionTask();
         update.setId(taskId);
         update.setStatus(2);
@@ -657,6 +666,51 @@ public class InspectionService {
                     target.add(o.toString());
                 }
             }
+        }
+    }
+
+    /**
+     * 回写设备级结果状态到 inspection_task_device。
+     * 关联行存在任一异常记录 → inspectStatus=2，否则=1；abnormalItems 汇总异常点检项名称（顿号连接，512 字符截断）。
+     * 旧任务无关联行直接跳过；未提交记录的设备保持 inspectStatus=0；deviceId 为 null 的兜底记录不匹配关联行。
+     */
+    private void writeBackDeviceStatus(Long taskId, Map<Long, List<InspectionRecord>> recordsByDevice) {
+        if (recordsByDevice == null || recordsByDevice.isEmpty()) {
+            return;
+        }
+        List<InspectionTaskDevice> taskDevices = taskDeviceMapper.selectList(
+                new LambdaQueryWrapper<InspectionTaskDevice>().eq(InspectionTaskDevice::getTaskId, taskId));
+        if (taskDevices == null || taskDevices.isEmpty()) {
+            return;
+        }
+        Map<Long, InspectionTaskDevice> byDevice = taskDevices.stream()
+                .collect(Collectors.toMap(InspectionTaskDevice::getDeviceId, d -> d, (a, b) -> a));
+        for (Map.Entry<Long, List<InspectionRecord>> entry : recordsByDevice.entrySet()) {
+            Long deviceId = entry.getKey();
+            if (deviceId == null) {
+                continue;
+            }
+            InspectionTaskDevice snap = byDevice.get(deviceId);
+            if (snap == null) {
+                continue;
+            }
+            List<String> abnormalNames = entry.getValue().stream()
+                    .filter(r -> r.getResult() != null && r.getResult() == 1)
+                    .map(InspectionRecord::getItemName)
+                    .filter(StringUtils::hasText)
+                    .collect(Collectors.toList());
+            boolean hasAbnormal = !abnormalNames.isEmpty();
+            snap.setInspectStatus(hasAbnormal ? 2 : 1);
+            if (hasAbnormal) {
+                String abnormalItems = String.join("、", abnormalNames);
+                if (abnormalItems.length() > 512) {
+                    abnormalItems = abnormalItems.substring(0, 512);
+                }
+                snap.setAbnormalItems(abnormalItems);
+            } else {
+                snap.setAbnormalItems(null);
+            }
+            taskDeviceMapper.updateById(snap);
         }
     }
 

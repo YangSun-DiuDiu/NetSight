@@ -10,9 +10,11 @@ import com.netsight.modules.inspection.entity.InspectionItem;
 import com.netsight.modules.inspection.entity.InspectionPlan;
 import com.netsight.modules.inspection.entity.InspectionRecord;
 import com.netsight.modules.inspection.entity.InspectionTask;
+import com.netsight.modules.inspection.entity.InspectionTaskDevice;
 import com.netsight.modules.inspection.mapper.InspectionItemMapper;
 import com.netsight.modules.inspection.mapper.InspectionPlanMapper;
 import com.netsight.modules.inspection.mapper.InspectionRecordMapper;
+import com.netsight.modules.inspection.mapper.InspectionTaskDeviceMapper;
 import com.netsight.modules.inspection.mapper.InspectionTaskMapper;
 import com.netsight.modules.system.entity.Device;
 import com.netsight.modules.system.entity.SysUser;
@@ -60,6 +62,8 @@ public class InspectionService {
     private final WorkOrderService workOrderService;
     private final WorkOrderMapper workOrderMapper;
     private final WorkflowService workflowService;
+    private final InspectionTaskDeviceMapper taskDeviceMapper;
+    private final InspectionNotifier notifier;
 
     /** 点检任务确认审批业务类型 */
     public static final String BIZ_INSPECTION_CONFIRM = "inspection_task_confirm";
@@ -209,34 +213,59 @@ public class InspectionService {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "计划已停用，无法生成任务");
         }
         List<Map<String, Object>> targets = resolveTargets(plan);
-        int created = 0;
-        for (Map<String, Object> t : targets) {
-            try {
-                InspectionTask task = new InspectionTask();
-                task.setTenantId(plan.getTenantId());
-                task.setTaskNo(genTaskNo());
-                task.setPlanId(plan.getId());
-                task.setPlanName(plan.getPlanName());
-                // 任务快照计划绑定的点检项（空=执行时回退全部启用项，兼容旧计划）
-                task.setItemIds(plan.getItemIds());
-                task.setTargetId((Long) t.get("id"));
-                task.setTargetName((String) t.get("name"));
-                task.setTargetType((String) t.get("targetType"));
-                task.setTargetLocation((String) t.get("location"));
-                task.setAssigneeId(plan.getAssigneeId());
-                task.setAssigneeName(plan.getAssigneeName());
-                task.setPlanDate(targetDate);
-                task.setStatus(0);
-                task.setAbnormalCount(0);
-                task.setAttemptNo(1);
-                taskMapper.insert(task);
-                created++;
-            } catch (Exception e) {
-                // 唯一键冲突 = 当日已生成，忽略
-                log.debug("generateTasks duplicate ignored, planId={}, targetId={}, date={}", plan.getId(), t.get("id"), targetDate);
-            }
+        if (targets.isEmpty()) {
+            return 0;
         }
-        return created;
+        // 唯一键 uk_plan_date：同租户+同计划+同日期只一条主任务；冲突即当日已生成，忽略
+        InspectionTask task = new InspectionTask();
+        task.setTenantId(plan.getTenantId());
+        task.setTaskNo(genTaskNo());
+        task.setPlanId(plan.getId());
+        task.setPlanName(plan.getPlanName());
+        task.setItemIds(plan.getItemIds());
+        // 合并后主任务不挂单台设备；targetName 存计划名称快照兼容旧列表展示
+        task.setTargetId(null);
+        task.setTargetName(plan.getPlanName());
+        task.setTargetType(plan.getTargetType());
+        task.setTargetLocation(null);
+        task.setAssigneeId(plan.getAssigneeId());
+        task.setAssigneeName(plan.getAssigneeName());
+        task.setPlanDate(targetDate);
+        task.setStatus(0);
+        task.setAbnormalCount(0);
+        task.setAttemptNo(1);
+        try {
+            taskMapper.insert(task);
+        } catch (Exception e) {
+            log.debug("generateTasks duplicate ignored, planId={}, date={}", plan.getId(), targetDate);
+            return 0;
+        }
+        List<InspectionTaskDevice> devices = buildTaskDevices(task, targets);
+        for (InspectionTaskDevice d : devices) {
+            taskDeviceMapper.insert(d);
+        }
+        // 事务提交后通知执行人；通知失败不回滚任务（afterCommit 口径，详见 Task 3）
+        notifier.notifyTaskGenerated(task, plan.getPlanName(), devices.size(), targetDate);
+        return 1;
+    }
+
+    /** 按目标设备清单组装任务-设备关联行（含设备快照） */
+    private List<InspectionTaskDevice> buildTaskDevices(InspectionTask task, List<Map<String, Object>> targets) {
+        List<InspectionTaskDevice> list = new ArrayList<>();
+        for (Map<String, Object> t : targets) {
+            InspectionTaskDevice d = new InspectionTaskDevice();
+            d.setTenantId(task.getTenantId());
+            d.setTaskId(task.getId());
+            d.setDeviceId((Long) t.get("id"));
+            d.setDeviceCode((String) t.get("code"));
+            d.setDeviceName((String) t.get("name"));
+            d.setDeviceType((String) t.get("targetType"));
+            d.setDeviceIp((String) t.get("ip"));
+            d.setLocation((String) t.get("location"));
+            d.setInspectStatus(0);
+            list.add(d);
+        }
+        return list;
     }
 
     /** 解析计划目标为 {id,name,targetType,location} 列表（目标设备恒限定 plan.tenantId，任务与设备同租户） */
@@ -265,8 +294,10 @@ public class InspectionService {
                 }
                 Map<String, Object> m = new HashMap<>();
                 m.put("id", d.getId());
+                m.put("code", d.getDeviceCode());
                 m.put("name", d.getDeviceName());
                 m.put("targetType", "device");
+                m.put("ip", d.getIpAddress());
                 m.put("location", d.getLocation());
                 result.add(m);
             }
@@ -279,8 +310,10 @@ public class InspectionService {
             for (Device d : devices) {
                 Map<String, Object> m = new HashMap<>();
                 m.put("id", d.getId());
+                m.put("code", d.getDeviceCode());
                 m.put("name", d.getDeviceName());
                 m.put("targetType", "device");
+                m.put("ip", d.getIpAddress());
                 m.put("location", d.getLocation());
                 result.add(m);
             }
@@ -310,7 +343,32 @@ public class InspectionService {
         }
         wrapper.orderByDesc(InspectionTask::getPlanDate).orderByAsc(InspectionTask::getStatus).orderByDesc(InspectionTask::getId);
         Page<InspectionTask> result = taskMapper.selectPage(page, wrapper);
+        fillTaskDeviceCounts(result.getRecords());
         return PageResult.of(result.getTotal(), result.getRecords());
+    }
+
+    /**
+     * 批量回填任务列表的设备数 / 已检数（按 inspection_task_device 聚合）。
+     * 旧任务无关联行时两字段保持 null，前端展示 "-"。
+     */
+    private void fillTaskDeviceCounts(List<InspectionTask> tasks) {
+        if (tasks == null || tasks.isEmpty()) {
+            return;
+        }
+        List<Long> taskIds = tasks.stream().map(InspectionTask::getId).collect(Collectors.toList());
+        List<InspectionTaskDevice> all = taskDeviceMapper.selectList(
+                new LambdaQueryWrapper<InspectionTaskDevice>().in(InspectionTaskDevice::getTaskId, taskIds));
+        Map<Long, List<InspectionTaskDevice>> byTask = all.stream()
+                .collect(Collectors.groupingBy(InspectionTaskDevice::getTaskId));
+        for (InspectionTask t : tasks) {
+            List<InspectionTaskDevice> ds = byTask.get(t.getId());
+            if (ds == null || ds.isEmpty()) {
+                continue;
+            }
+            t.setDeviceCount(ds.size());
+            t.setCheckedCount((int) ds.stream()
+                    .filter(d -> d.getInspectStatus() != null && d.getInspectStatus() != 0).count());
+        }
     }
 
     /** 任务详情（含点检记录列表） */
@@ -329,6 +387,10 @@ public class InspectionService {
         result.put("records", records);
         // 本任务应点检的项：优先任务快照 itemIds，空=全部启用项（兼容旧任务）
         result.put("taskItems", resolveTaskItems(task));
+        // 设备关联列表（合并粒度新任务）；旧任务无关联行时为空，前端按旧单设备口径兼容展示
+        List<InspectionTaskDevice> devices = taskDeviceMapper.selectList(
+                new LambdaQueryWrapper<InspectionTaskDevice>().eq(InspectionTaskDevice::getTaskId, id));
+        result.put("devices", devices);
         return result;
     }
 

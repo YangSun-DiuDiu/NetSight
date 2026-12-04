@@ -78,4 +78,12 @@ public class InspectionTask extends BaseEntity {
 
     /** 当前执行轮次（首次为1，驳回后+1，历史记录保留） */
     private Integer attemptNo;
+
+    /** 非表字段：关联设备总数（按 inspection_task_device 聚合；旧任务无关联行为 null） */
+    @TableField(exist = false)
+    private Integer deviceCount;
+
+    /** 非表字段：已检设备数（inspectStatus != 0 的设备数；旧任务无关联行为 null） */
+    @TableField(exist = false)
+    private Integer checkedCount;
 }

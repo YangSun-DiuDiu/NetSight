@@ -6,6 +6,7 @@ import com.netsight.modules.inspection.entity.InspectionTask;
 import com.netsight.modules.inspection.mapper.InspectionItemMapper;
 import com.netsight.modules.inspection.mapper.InspectionPlanMapper;
 import com.netsight.modules.inspection.mapper.InspectionRecordMapper;
+import com.netsight.modules.inspection.mapper.InspectionTaskDeviceMapper;
 import com.netsight.modules.inspection.mapper.InspectionTaskMapper;
 import com.netsight.modules.system.mapper.DeviceMapper;
 import com.netsight.modules.system.mapper.SysUserMapper;
@@ -50,13 +51,15 @@ class InspectionServiceApprovalTest {
     @Mock private WorkOrderService workOrderService;
     @Mock private WorkOrderMapper workOrderMapper;
     @Mock private WorkflowService workflowService;
+    @Mock private InspectionTaskDeviceMapper taskDeviceMapper;
+    @Mock private InspectionNotifier notifier;
 
     private InspectionService service;
 
     @BeforeEach
     void setUp() {
         service = new InspectionService(itemMapper, planMapper, taskMapper, recordMapper, deviceMapper,
-                userMapper, workOrderService, workOrderMapper, workflowService);
+                userMapper, workOrderService, workOrderMapper, workflowService, taskDeviceMapper, notifier);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(30L);
         loginUser.setUsername("nb04_admin");

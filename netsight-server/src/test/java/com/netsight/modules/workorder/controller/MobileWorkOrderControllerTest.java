@@ -2,6 +2,7 @@ package com.netsight.modules.workorder.controller;
 
 import com.netsight.framework.security.LoginUser;
 import com.netsight.modules.spare.mapper.SparePartMapper;
+import com.netsight.modules.workflow.mapper.ApprovalBillMapper;
 import com.netsight.modules.workorder.entity.Repairer;
 import com.netsight.modules.workorder.mapper.WorkOrderMapper;
 import com.netsight.modules.workorder.mapper.WorkOrderPartMapper;
@@ -29,6 +30,7 @@ class MobileWorkOrderControllerTest {
     @Mock private RepairerAccountResolver repairerAccountResolver;
     @Mock private SparePartMapper sparePartMapper;
     @Mock private WorkOrderService workOrderService;
+    @Mock private ApprovalBillMapper approvalBillMapper;
 
     @AfterEach
     void tearDown() {
@@ -39,7 +41,7 @@ class MobileWorkOrderControllerTest {
     void currentRepairerDelegatesToResolver() {
         MobileWorkOrderController controller = new MobileWorkOrderController(
                 orderMapper, recordMapper, orderPartMapper, repairerAccountResolver,
-                sparePartMapper, workOrderService);
+                sparePartMapper, workOrderService, approvalBillMapper);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(22L);
         loginUser.setTenantId(14L);

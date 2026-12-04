@@ -10,6 +10,8 @@ import com.netsight.modules.spare.entity.SparePart;
 import com.netsight.modules.spare.mapper.SparePartMapper;
 import com.netsight.modules.workorder.constant.WorkOrderStatus;
 import com.netsight.modules.workflow.entity.ApprovalBill;
+import com.netsight.modules.workflow.mapper.ApprovalBillMapper;
+import com.netsight.modules.workflow.service.WorkflowService;
 import com.netsight.modules.workorder.entity.Repairer;
 import com.netsight.modules.workorder.entity.WorkOrder;
 import com.netsight.modules.workorder.entity.WorkOrderPart;
@@ -26,9 +28,12 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 移动端工单控制器（维修人员 H5 专用）
@@ -46,6 +51,7 @@ public class MobileWorkOrderController {
     private final RepairerAccountResolver repairerAccountResolver;
     private final SparePartMapper sparePartMapper;
     private final WorkOrderService workOrderService;
+    private final ApprovalBillMapper approvalBillMapper;
 
     /**
      * 当前登录用户对应的维修人员（统一走 RepairerAccountResolver：
@@ -53,6 +59,29 @@ public class MobileWorkOrderController {
      */
     Repairer currentRepairer() {
         return repairerAccountResolver.resolve(SecurityUtils.getLoginUser());
+    }
+
+    /**
+     * 待验收标注：status=2 且存在审批中的完工验收单（work_order_accept）时，
+     * 状态文案追加“（待验收）”，与 PC 端工单列表口径保持一致。
+     */
+    private void fillPendingAcceptText(List<WorkOrder> orders) {
+        if (orders == null || orders.isEmpty()) {
+            return;
+        }
+        List<String> orderNos = orders.stream().map(WorkOrder::getOrderNo).collect(Collectors.toList());
+        Set<String> pendingNos = approvalBillMapper.selectList(new LambdaQueryWrapper<ApprovalBill>()
+                        .eq(ApprovalBill::getBizType, WorkOrderService.BIZ_WORKORDER_ACCEPT)
+                        .eq(ApprovalBill::getApprovalStatus, WorkflowService.STATUS_PROCESSING)
+                        .in(ApprovalBill::getBizId, orderNos))
+                .stream().map(ApprovalBill::getBizId).collect(Collectors.toSet());
+        orders.forEach(o -> {
+            String text = WorkOrderStatus.textOf(o.getStatus());
+            if (o.getStatus() != null && o.getStatus() == 2 && pendingNos.contains(o.getOrderNo())) {
+                text = text + "（待验收）";
+            }
+            o.setStatusText(text);
+        });
     }
 
     /**
@@ -71,9 +100,8 @@ public class MobileWorkOrderController {
                 .orderByDesc(WorkOrder::getId);
         Page<WorkOrder> result = orderMapper.selectPage(page, wrapper);
 
-        // 填充状态文本
-        result.getRecords().forEach(o ->
-                o.setStatusText(WorkOrderStatus.textOf(o.getStatus())));
+        // 填充状态文本（含“待验收”标注，对齐 PC 列表口径）
+        fillPendingAcceptText(result.getRecords());
 
         return R.ok(PageResult.of(result.getTotal(), result.getRecords()));
     }
@@ -105,7 +133,7 @@ public class MobileWorkOrderController {
             throw new ServiceException(500, "工单不存在或不属于当前维修人员");
         }
         Map<String, Object> result = new HashMap<>();
-        order.setStatusText(WorkOrderStatus.textOf(order.getStatus()));
+        fillPendingAcceptText(Collections.singletonList(order));
         result.put("order", order);
         result.put("records", recordMapper.selectList(new LambdaQueryWrapper<WorkOrderRecord>()
                 .eq(WorkOrderRecord::getOrderId, id).orderByAsc(WorkOrderRecord::getId)));
@@ -141,7 +169,7 @@ public class MobileWorkOrderController {
      */
     @PostMapping("/{id}/complete")
     @Transactional(rollbackFor = Exception.class)
-    public R<Void> complete(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+    public R<Map<String, Object>> complete(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         Repairer repairer = currentRepairer();
         WorkOrder order = orderMapper.selectById(id);
         if (order == null || !order.getRepairerId().equals(repairer.getId())) {
@@ -166,10 +194,15 @@ public class MobileWorkOrderController {
         // 复用工单服务统一完工分支：已发布验收流程则发起审批并保持“待验收”，未发布则直接完工。
         // 不再在移动端内联置为已完成，避免绕过完工验收审批。
         ApprovalBill bill = workOrderService.complete(id, repairResult, photosJson);
+        Map<String, Object> data = new HashMap<>();
         if (bill != null) {
-            return R.ok("已提交完工验收，等待审批（审批单 #" + bill.getId() + "）", null);
+            // accepted=true：已发起完工验收审批，工单保持“维修中（待验收）”
+            data.put("accepted", true);
+            return R.ok("已提交完工验收，等待审批（审批单 #" + bill.getId() + "）", data);
         }
-        return R.ok("工单已完成", null);
+        // accepted=false：未配置验收流程，工单直接置为已完成
+        data.put("accepted", false);
+        return R.ok("工单已完成", data);
     }
 
     /**

@@ -60,6 +60,11 @@ export default {
     }
   },
   created() {
+    // 从完工详情页回跳时，按 query.status 定位到对应页签（2 维修中/待验收，3 已完成）
+    const q = this.$route.query.status
+    if (q === '1' || q === '2' || q === '3') {
+      this.active = q
+    }
     this.loadData()
   },
   methods: {

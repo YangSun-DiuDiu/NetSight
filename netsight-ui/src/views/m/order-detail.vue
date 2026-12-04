@@ -474,12 +474,22 @@ export default {
         photos: photos
         // 备件领用已迁移至出库申请审批链路（/spare/out/request），完工不再内联扣库存
       }
-      request.post('/m/order/' + this.orderId + '/complete', body).then(() => {
+      request.post('/m/order/' + this.orderId + '/complete', body).then(res => {
         this.submitting = false
-        Toast('完工提交成功')
-        this.loadDetail()
-      }).catch(() => {
+        // 采用后端口径文案：验收分支“已提交完工验收，等待审批”，直接完工“工单已完成”
+        Toast((res && res.msg) || '完工提交成功')
+        // 收口本地表单与已选备件，避免停留原页造成重复提交
+        this.form.repairResult = ''
+        this.fileList = []
+        this.selectedParts = []
+        // 验收通过前工单留在“维修中”，直接完工则进入“已完成”，据此回到对应列表页签
+        const tab = res && res.data && res.data.accepted ? '2' : '3'
+        setTimeout(() => {
+          this.$router.replace('/m/orders?status=' + tab)
+        }, 1000)
+      }).catch(err => {
         this.submitting = false
+        Toast((err && (err.message || err.msg)) || '提交失败，请稍后重试')
       })
     },
     previewPhoto(url) {

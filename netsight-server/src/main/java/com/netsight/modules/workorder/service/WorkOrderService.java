@@ -28,6 +28,7 @@ import com.netsight.modules.workflow.mapper.ApprovalBillMapper;
 import com.netsight.modules.workflow.service.WorkflowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -36,7 +37,10 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -55,6 +59,9 @@ public class WorkOrderService {
 
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    /** 自动派单轮询游标 Redis 前缀：维度 = 租户 + 事件类型 */
+    private static final String DISPATCH_CURSOR_PREFIX = "netsight:dispatch:cursor:";
+
     private final WorkOrderMapper orderMapper;
     private final WorkOrderRecordMapper recordMapper;
     private final WorkOrderPartMapper orderPartMapper;
@@ -65,6 +72,7 @@ public class WorkOrderService {
     private final WorkflowService workflowService;
     private final ApprovalBillMapper approvalBillMapper;
     private final SysUserMapper sysUserMapper;
+    private final StringRedisTemplate redisTemplate;
 
     /** 工单完工验收流程（租户未发布时走原有直接完工逻辑，保持向后兼容） */
     public static final String FLOW_WORKORDER_ACCEPT = "work_order_accept";
@@ -309,35 +317,79 @@ public class WorkOrderService {
             return null;
         }
         try {
-            List<NotificationRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<NotificationRule>()
-                    .eq(NotificationRule::getTenantId, event.getTenantId())
-                    .eq(NotificationRule::getEventType, event.getEventType())
-                    .eq(NotificationRule::getEnabled, 1)
-                    .orderByAsc(NotificationRule::getId));
-            for (NotificationRule rule : rules) {
-                for (Long contactId : parseContactIds(rule.getReceiverStrategyJson())) {
-                    NotificationContact contact = contactMapper.selectOne(new LambdaQueryWrapper<NotificationContact>()
-                            .eq(NotificationContact::getTenantId, event.getTenantId())
-                            .eq(NotificationContact::getId, contactId)
-                            .eq(NotificationContact::getStatus, 1)
-                            .last("LIMIT 1"));
-                    if (contact == null || !StringUtils.hasText(contact.getMobile())) {
-                        continue;
-                    }
-                    Repairer repairer = repairerMapper.selectOne(new LambdaQueryWrapper<Repairer>()
-                            .eq(Repairer::getTenantId, event.getTenantId())
-                            .eq(Repairer::getPhone, contact.getMobile())
-                            .eq(Repairer::getStatus, 1)
-                            .last("LIMIT 1"));
-                    if (repairer != null) {
-                        return repairer;
-                    }
-                }
+            List<Repairer> candidates = collectCandidateRepairers(event);
+            if (candidates.isEmpty()) {
+                return null;
             }
+            return pickRoundRobin(event.getTenantId(), event.getEventType(), candidates);
         } catch (Exception e) {
             log.warn("事件[{}]解析告警接收人失败，工单保持待派单: {}", event.getId(), e.getMessage());
         }
         return null;
+    }
+
+    /**
+     * 收集该事件可自动指派的有效维修人员候选（去重、按主键升序，保证顺序稳定）。
+     *
+     * <p>链路：按 event_type 取该租户已启用规则 → 解析 contactIds → 联系人手机号
+     * → 同租户在岗维修档案。逻辑删除（del_flag=2）由 MyBatis-Plus 全局逻辑删除自动过滤，
+     * 不在此重复拼条件。同一维修人员被多个联系人/手机号重复命中时按主键去重。
+     */
+    List<Repairer> collectCandidateRepairers(EventRecord event) {
+        Map<Long, Repairer> byId = new LinkedHashMap<>();
+        List<NotificationRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<NotificationRule>()
+                .eq(NotificationRule::getTenantId, event.getTenantId())
+                .eq(NotificationRule::getEventType, event.getEventType())
+                .eq(NotificationRule::getEnabled, 1)
+                .orderByAsc(NotificationRule::getId));
+        for (NotificationRule rule : rules) {
+            for (Long contactId : parseContactIds(rule.getReceiverStrategyJson())) {
+                NotificationContact contact = contactMapper.selectOne(new LambdaQueryWrapper<NotificationContact>()
+                        .eq(NotificationContact::getTenantId, event.getTenantId())
+                        .eq(NotificationContact::getId, contactId)
+                        .eq(NotificationContact::getStatus, 1)
+                        .last("LIMIT 1"));
+                if (contact == null || !StringUtils.hasText(contact.getMobile())) {
+                    continue;
+                }
+                Repairer repairer = repairerMapper.selectOne(new LambdaQueryWrapper<Repairer>()
+                        .eq(Repairer::getTenantId, event.getTenantId())
+                        .eq(Repairer::getPhone, contact.getMobile())
+                        .eq(Repairer::getStatus, 1)
+                        .last("LIMIT 1"));
+                if (repairer != null) {
+                    byId.putIfAbsent(repairer.getId(), repairer);
+                }
+            }
+        }
+        List<Repairer> candidates = new ArrayList<>(byId.values());
+        candidates.sort(Comparator.comparing(Repairer::getId));
+        return candidates;
+    }
+
+    /**
+     * 在候选维修人员中按轮询（round-robin）指派一人。
+     *
+     * <p>游标存 Redis，维度 = 租户 + 事件类型，INCR 原子自增后对候选数取模，多实例共享同一轮转顺序；
+     * Redis 不可用时降级为首位候选，不阻塞建单。候选仅一人时直接返回该人（向后兼容固定指派）。
+     */
+    Repairer pickRoundRobin(Long tenantId, String eventType, List<Repairer> candidates) {
+        int size = candidates.size();
+        if (size == 1) {
+            return candidates.get(0);
+        }
+        String key = DISPATCH_CURSOR_PREFIX + tenantId + ":" + eventType;
+        long index = 0;
+        try {
+            Long seq = redisTemplate.opsForValue().increment(key);
+            if (seq != null && seq > 0) {
+                index = (seq - 1) % size;
+            }
+        } catch (Exception e) {
+            log.warn("派单轮询游标读取失败，降级首位指派 key={}: {}", key, e.getMessage());
+            index = 0;
+        }
+        return candidates.get((int) index);
     }
 
     /**

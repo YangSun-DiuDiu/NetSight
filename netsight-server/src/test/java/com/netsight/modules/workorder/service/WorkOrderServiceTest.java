@@ -29,9 +29,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
@@ -42,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +63,7 @@ class WorkOrderServiceTest {
     @Mock private WorkflowService workflowService;
     @Mock private ApprovalBillMapper approvalBillMapper;
     @Mock private SysUserMapper sysUserMapper;
+    @Mock private StringRedisTemplate redisTemplate;
 
     private WorkOrderService service;
 
@@ -73,7 +79,7 @@ class WorkOrderServiceTest {
         TableInfoHelper.initTableInfo(assistant, NotificationContact.class);
         service = new WorkOrderService(orderMapper, recordMapper, orderPartMapper,
                 repairerMapper, ruleMapper, contactMapper, notifier, workflowService,
-                approvalBillMapper, sysUserMapper);
+                approvalBillMapper, sysUserMapper, redisTemplate);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(30L);
         loginUser.setUsername("nb04_admin");
@@ -132,6 +138,76 @@ class WorkOrderServiceTest {
     @Test
     void legacyUnboundRepairerStillCanBeDispatched() {
         assertDoesNotThrow(() -> service.validateRepairerAccount(repairer(0, null)));
+    }
+
+    private Repairer repairerOf(long id, String name) {
+        Repairer repairer = new Repairer();
+        repairer.setId(id);
+        repairer.setName(name);
+        repairer.setRepairerType(1);
+        repairer.setStatus(1);
+        return repairer;
+    }
+
+    @Test
+    void roundRobinRotatesThroughCandidates() {
+        List<Repairer> candidates = Arrays.asList(
+                repairerOf(1L, "甲"), repairerOf(2L, "乙"), repairerOf(3L, "丙"));
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redisTemplate.opsForValue()).thenReturn(ops);
+        when(ops.increment(anyString())).thenReturn(1L, 2L, 3L, 4L);
+
+        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+        assertEquals(2L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+        assertEquals(3L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+        // 第 4 次轮转回到首位
+        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+    }
+
+    @Test
+    void singleCandidateAlwaysAssignedToOnlyRepairer() {
+        List<Repairer> candidates = List.of(repairerOf(1L, "甲"));
+
+        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+        verifyNoInteractions(redisTemplate);
+    }
+
+    @Test
+    void redisFailureFallsBackToFirstCandidate() {
+        List<Repairer> candidates = Arrays.asList(repairerOf(1L, "甲"), repairerOf(2L, "乙"));
+        when(redisTemplate.opsForValue()).thenThrow(new RuntimeException("redis down"));
+
+        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
+    }
+
+    @Test
+    void candidatesAreDeduplicatedByRepairerId() {
+        EventRecord event = new EventRecord();
+        event.setTenantId(34L);
+        event.setEventType("device_offline");
+
+        NotificationRule rule = new NotificationRule();
+        rule.setTenantId(34L);
+        rule.setEventType("device_offline");
+        rule.setEnabled(1);
+        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15,16]}");
+        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
+
+        NotificationContact c15 = new NotificationContact();
+        c15.setId(15L);
+        c15.setMobile("13300000001");
+        NotificationContact c16 = new NotificationContact();
+        c16.setId(16L);
+        c16.setMobile("13300000001");
+        when(contactMapper.selectOne(any())).thenReturn(c15, c16);
+
+        Repairer shared = repairerOf(26L, "共用档案");
+        when(repairerMapper.selectOne(any())).thenReturn(shared);
+
+        List<Repairer> result = service.collectCandidateRepairers(event);
+        assertEquals(1, result.size());
+        assertEquals(26L, result.get(0).getId());
     }
 
     @Test

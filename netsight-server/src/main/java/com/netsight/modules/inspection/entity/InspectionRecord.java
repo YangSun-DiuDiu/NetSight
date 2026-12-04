@@ -21,6 +21,9 @@ public class InspectionRecord extends BaseEntity {
     /** 点检任务ID */
     private Long taskId;
 
+    /** 点检设备ID */
+    private Long deviceId;
+
     /** 点检项ID（快照源） */
     private Long itemId;
 
@@ -41,6 +44,9 @@ public class InspectionRecord extends BaseEntity {
 
     /** 文本结果（text 型填写） */
     private String textResult;
+
+    /** 现场照片URL JSON数组 */
+    private String photos;
 
     /** 备注 */
     private String remark;

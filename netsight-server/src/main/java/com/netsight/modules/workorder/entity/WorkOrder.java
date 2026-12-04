@@ -29,6 +29,12 @@ public class WorkOrder extends BaseEntity {
     /** 关联事件ID */
     private Long eventId;
 
+    /** 关联设备ID */
+    private Long deviceId;
+
+    /** 来源业务ID（点检任务ID） */
+    private Long sourceBizId;
+
     /** 设备编码 */
     private String deviceCode;
 

@@ -52,5 +52,6 @@ netsight-gateway-agent/deploy/*.zip
 sdk/
 netsight-server/deploy/
 _*.sql
+deploy/_unified_message_migration_report.md
 deploy_temp.py
 verify_temp.py

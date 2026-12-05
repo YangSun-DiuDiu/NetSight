@@ -173,7 +173,8 @@ VALUES
 --      * 微信基线只存 fields 字段布局与 urlTemplate，templateId 由覆盖行回填；
 --      * PushPlus 基线存默认正文与 titleTemplate。
 --    合并规则：覆盖行非空字段优先，缺失字段从基线补；基线不携带任何凭据。
---    示例（设备离线 PushPlus 基线，落地时按 message_variable 字典补齐其余场景）：
+--    完整各场景 × 三通道基线行见 netsight-upgrade-v1.4.1-baseline-templates.sql（在本脚本之后执行）。
+--    示例（设备离线 PushPlus 基线）：
 -- INSERT INTO `notification_template`
 --   (`tenant_id`, `template_code`, `template_name`, `channel_type`, `channel_id`,
 --    `content`, `title_template`, `render_spec_json`, `spec_version`, `needs_config`,

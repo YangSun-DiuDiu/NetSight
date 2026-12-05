@@ -2,6 +2,7 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.modules.alert.entity.EventRecord;
 import com.netsight.modules.alert.mapper.EventRecordMapper;
+import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.system.mapper.SysTenantMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -31,13 +32,15 @@ class EventCenterServiceReceiveEventTest {
         ObjectMapper objectMapper = mock(ObjectMapper.class);
         SysTenantMapper tenantMapper = mock(SysTenantMapper.class);
         NotificationContactService contactService = mock(NotificationContactService.class);
+        MessageDispatchService dispatchService = mock(MessageDispatchService.class);
         @SuppressWarnings("unchecked")
         ObjectProvider<EventCenterService> selfProvider = mock(ObjectProvider.class);
         EventCenterService self = mock(EventCenterService.class);
         when(selfProvider.getObject()).thenReturn(self);
 
         EventCenterService service = new EventCenterService(eventMapper, ruleService, channelService,
-                logService, redisTemplate, eventPublisher, objectMapper, tenantMapper, contactService, selfProvider);
+                logService, redisTemplate, eventPublisher, objectMapper, tenantMapper, contactService,
+                dispatchService, selfProvider);
 
         EventRecord event = new EventRecord();
         event.setTenantId(7L);

@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -95,7 +96,14 @@ public class WechatMpChannelSender implements NotificationChannelSender {
             }
 
             boolean manualSend = !StringUtils.hasText(request.getBizId());
-            WechatTemplatePayload.Rendered rendered = payload.render(request, fallbackTemplateId);
+            WechatTemplatePayload.Rendered rendered;
+            if (isUnifiedPayload(request.getPayload())) {
+                // 统一模型：templateId/url/data 直接取渲染产物 payload，不再解析描述符、不再渲染业务变量
+                rendered = buildUnifiedRendered(request.getPayload());
+            } else {
+                // 旧派发链路：仍由 WechatTemplatePayload 解析描述符并渲染字段
+                rendered = payload.render(request, fallbackTemplateId);
+            }
             if (!StringUtils.hasText(rendered.templateId())) {
                 return fail("微信公众号模板 ID 为空", start);
             }
@@ -276,6 +284,48 @@ public class WechatMpChannelSender implements NotificationChannelSender {
         return payload;
     }
 
+    /**
+     * 统一模型渲染产物组装：templateId/url/data 直接取 payload，data 按字段前缀做超长截断兜底；
+     * 不再调用 {@link WechatTemplatePayload#render}，不做业务变量渲染与字段描述符解析。
+     */
+    private WechatTemplatePayload.Rendered buildUnifiedRendered(Map<String, Object> payload) {
+        String templateId = String.valueOf(payload.get("templateId"));
+        String url = payload.get("url") == null ? null : String.valueOf(payload.get("url"));
+        Map<String, Map<String, String>> data = new LinkedHashMap<>();
+        Object rawData = payload.get("data");
+        if (rawData instanceof Map<?, ?> raw) {
+            for (Map.Entry<?, ?> e : raw.entrySet()) {
+                String key = e.getKey() == null ? null : String.valueOf(e.getKey());
+                if (key == null) {
+                    continue;
+                }
+                String value;
+                if (e.getValue() instanceof Map<?, ?> valueMap) {
+                    Object inner = valueMap.get("value");
+                    value = inner == null ? "" : String.valueOf(inner);
+                } else {
+                    value = e.getValue() == null ? "" : String.valueOf(e.getValue());
+                }
+                value = WechatTemplatePayload.cut(value, WechatTemplatePayload.limit(key));
+                data.put(key, Map.of("value", value));
+            }
+        }
+        String summary = "模板=" + templateId + "；" + data.entrySet().stream()
+                .map(e -> e.getKey() + "=" + e.getValue().get("value"))
+                .reduce((a, b) -> a + "，" + b).orElse("");
+        return new WechatTemplatePayload.Rendered(templateId, url, data, summary);
+    }
+
+    /** 统一模型判别：payload 含非空 templateId 且 data 为 Map；否则（含 legacy 标记）回落旧描述符链路。 */
+    private boolean isUnifiedPayload(Map<String, Object> payload) {
+        if (payload == null) {
+            return false;
+        }
+        Object templateId = payload.get("templateId");
+        return templateId != null && StringUtils.hasText(String.valueOf(templateId))
+                && payload.get("data") instanceof Map<?, ?>;
+    }
+
     private boolean retryable(int errcode) {
         return errcode == -1 || errcode == 40001 || errcode == 40014 || errcode == 42001;
     }
@@ -314,9 +364,14 @@ public class WechatMpChannelSender implements NotificationChannelSender {
         if (validUrl(descriptorUrl)) {
             return descriptorUrl;
         }
-        Object extraUrl = request.getExtra() == null ? null : request.getExtra().get("wechatUrl");
-        if (extraUrl != null && validUrl(String.valueOf(extraUrl))) {
-            return String.valueOf(extraUrl);
+        // 统一模型新键 jumpUrl 优先；旧键 wechatUrl 保持向后兼容
+        Object jumpUrl = request.getExtra() == null ? null : request.getExtra().get("jumpUrl");
+        if (jumpUrl != null && validUrl(String.valueOf(jumpUrl))) {
+            return String.valueOf(jumpUrl);
+        }
+        Object legacyUrl = request.getExtra() == null ? null : request.getExtra().get("wechatUrl");
+        if (legacyUrl != null && validUrl(String.valueOf(legacyUrl))) {
+            return String.valueOf(legacyUrl);
         }
         String cfgUrl = text(cfg, "url");
         if (validUrl(cfgUrl)) {

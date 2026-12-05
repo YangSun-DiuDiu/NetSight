@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.message.MessageContext;
+import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.Map;
 /**
  * 短信渲染器：按 paramMap（供应商变量名 → 规范变量名）取值；模板号与签名跟模板行走。
  */
+@Component
 public class SmsMessageRenderer implements MessageRenderer {
 
     @Override

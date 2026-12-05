@@ -15,6 +15,8 @@ import com.netsight.modules.alert.entity.NotificationLog;
 import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.event.AlertEvent;
 import com.netsight.modules.alert.mapper.EventRecordMapper;
+import com.netsight.modules.alert.message.MessageContext;
+import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.system.entity.SysTenant;
 import com.netsight.modules.system.mapper.SysTenantMapper;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +60,18 @@ public class EventCenterService {
      */
     private static final Duration DEDUP_TTL = Duration.ofHours(24);
 
+    /**
+     * 设备类事件 → 统一消息场景映射。
+     * 仅这五类事件走 {@link MessageDispatchService} 场景派发；其它 eventType（stock_low、manual、
+     * user_operation 等）一律保持旧 {@link NotificationChannelService#dispatch} 链路，避免扩大回归面。
+     */
+    private static final Map<String, String> SCENE_MAP = Map.of(
+            "device_offline", "tpl_device_offline",
+            "device_line_abnormal", "tpl_device_line",
+            "device_recovered", "tpl_device_recovered",
+            "device_cpu_high", "tpl_device_cpu_high",
+            "device_mem_high", "tpl_device_mem_high");
+
     private final EventRecordMapper eventMapper;
     private final NotificationRuleService ruleService;
     private final NotificationChannelService channelService;
@@ -67,6 +81,8 @@ public class EventCenterService {
     private final ObjectMapper objectMapper;
     private final SysTenantMapper tenantMapper;
     private final NotificationContactService contactService;
+    /** 统一消息派发服务：仅设备类事件场景使用，旧链路仍走 channelService。 */
+    private final MessageDispatchService dispatchService;
     /**
      * 自身代理（@Async 走 Spring AOP 代理，同类内部调用 this.asyncProcess() 会绕过代理导致同步执行）：
      * receiveEvent 必须通过代理调用 asyncProcess，才能落到 eventExecutor 线程池异步处理，
@@ -206,8 +222,15 @@ public class EventCenterService {
                 return;
             }
 
-            // 4. 路由分发到通道中心（模板即通道：规则模板组决定通道）
-            List<NotificationLog> logs = channelService.dispatch(event, rule, contacts, null, vars, null);
+            // 4. 路由分发：设备类事件走统一消息场景派发；其它事件类型保持旧模板即通道链路
+            String scene = SCENE_MAP.get(event.getEventType());
+            List<NotificationLog> logs;
+            if (scene != null) {
+                MessageContext ctx = buildMessageContext(event, scene);
+                logs = dispatchService.dispatchByScene(ctx, contacts);
+            } else {
+                logs = channelService.dispatch(event, rule, contacts, null, vars, null);
+            }
 
             // 5. 状态回写
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
@@ -308,8 +331,9 @@ public class EventCenterService {
         vars.put("device_ip", nullToEmpty(event.getDeviceIp()));
         vars.put("device_type", nullToEmpty(event.getDeviceType()));
         vars.put("location", nullToEmpty(event.getLocation()));
-        // V1.1.10 兼容：部分历史模板使用 {{device_location}}（依赖 AlertManager labels 才可渲染），
-        // 此处显式注入，保证手动触发等无 labels 场景也能正确渲染
+        // 下面这条仅为「未迁移的旧链路」保底：旧 NotificationChannelService 的正文渲染按字面 key 取值，
+        // 不做别名兜底，存量模板里的 {{device_location}} 需要真实键；统一模型链路由 MessageVars 别名兜底，
+        // buildMessageContext 组装上下文时会剔除该别名键，保证规范字典只留 snake_case。
         vars.put("device_location", nullToEmpty(event.getLocation()));
         vars.put("severity", nullToEmpty(event.getSeverity()));
         vars.put("event_type", nullToEmpty(event.getEventType()));
@@ -331,6 +355,25 @@ public class EventCenterService {
 
     private String nullToEmpty(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * 组装统一消息上下文（设备类事件场景）：变量只写 snake_case，labels_json 合并保留；
+     * 不设 jumpUrl——跳转行为仍由模板行/通道 config 决定，避免 H5 路径口径漂移。
+     */
+    private MessageContext buildMessageContext(EventRecord event, String scene) {
+        MessageContext.Builder builder = MessageContext.builder(scene, event.getTenantId(), event.getBizId())
+                .title(nullToEmpty(event.getContent()))
+                .severity(nullToEmpty(event.getSeverity()));
+        Map<String, Object> vars = buildVars(event);
+        vars.forEach((k, v) -> {
+            // device_location 仅是旧渲染链路的字面键备份，统一模型上下文只保留规范 snake_case（location）
+            if ("device_location".equals(k)) {
+                return;
+            }
+            builder.put(k, v == null ? "" : String.valueOf(v));
+        });
+        return builder.build();
     }
 
     /**

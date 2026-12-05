@@ -44,4 +44,11 @@ public class SendRequest {
      * 由通道中心 dispatch 时按渠道实例 ID 查询后注入。
      */
     private Map<String, Object> channelConfig;
+
+    /**
+     * 渲染产物原样透传（统一模型 payload）：通道适配器按 payload 结构决定是否走统一模型路径。
+     * 为空或携带 {@code legacy=true} 标记时，Sender 回落既有旧逻辑（描述符渲染/变量名推导/标题前缀等）。
+     * 由 {@code MessageDispatchService} 组装请求时从 {@code RenderedMessage.getPayload()} 注入。
+     */
+    private Map<String, Object> payload;
 }

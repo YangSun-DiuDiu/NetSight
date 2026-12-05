@@ -45,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -272,6 +274,8 @@ class WorkOrderServiceTest {
         assertEquals("陈国锋", order.getRepairerName());
         assertNotNull(order.getDispatchTime());
         assertEquals(1, order.getStatus());
+        // 命中维修人员：事务提交后补发派单通知
+        verify(notifier).notifyRepairer(any(WorkOrder.class), any(Repairer.class));
     }
 
     @Test
@@ -289,6 +293,42 @@ class WorkOrderServiceTest {
         assertNull(order.getRepairerId());
         assertNull(order.getRepairerName());
         assertNull(order.getDispatchTime());
+        // 未命中维修人员：不触发通知
+        verify(notifier, never()).notifyRepairer(any(), any());
+    }
+
+    @Test
+    void notifyFailureDoesNotRollBackAutoCreatedOrder() {
+        EventRecord event = offlineEvent();
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationRule rule = new NotificationRule();
+        rule.setTenantId(34L);
+        rule.setEventType("device_offline");
+        rule.setEnabled(1);
+        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15]}");
+        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
+
+        NotificationContact contact = new NotificationContact();
+        contact.setTenantId(34L);
+        contact.setId(15L);
+        contact.setMobile("13362489328");
+        contact.setStatus(1);
+        when(contactMapper.selectOne(any())).thenReturn(contact);
+
+        Repairer repairer = new Repairer();
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        repairer.setPhone("13362489328");
+        repairer.setStatus(1);
+        when(repairerMapper.selectOne(any())).thenReturn(repairer);
+        // 通知抛异常：仅记日志，不影响建单返回
+        doThrow(new RuntimeException("通知通道不可用")).when(notifier)
+                .notifyRepairer(any(WorkOrder.class), any(Repairer.class));
+
+        assertDoesNotThrow(() -> service.autoCreateFromEvent(event));
+        verify(orderMapper).insert(any(WorkOrder.class));
     }
 
     private EventRecord offlineEvent() {

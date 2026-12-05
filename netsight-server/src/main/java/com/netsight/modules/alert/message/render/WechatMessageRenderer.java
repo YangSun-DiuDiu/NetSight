@@ -5,6 +5,7 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.message.MessageContext;
+import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 /**
  * 微信服务号模板消息渲染器：fields 按后台字段前缀截断，模板 ID/跳转链接由模板行声明。
  */
+@Component
 public class WechatMessageRenderer implements MessageRenderer {
 
     @Override

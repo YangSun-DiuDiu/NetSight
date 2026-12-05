@@ -45,3 +45,29 @@ export function delTemplate(id) {
     method: 'delete'
   })
 }
+
+// 场景清单（消息模板场景变量面板，message_scene 实体）
+export function listTemplateScenes() {
+  return request({
+    url: '/alert/template/scenes',
+    method: 'get'
+  }).then(res => res.data)
+}
+
+// 场景变量清单（message_variable 实体，按场景编码查询）
+export function listTemplateVariables(sceneCode) {
+  return request({
+    url: '/alert/template/variables',
+    method: 'get',
+    params: sceneCode ? { sceneCode: sceneCode } : {}
+  }).then(res => res.data)
+}
+
+// 模板渲染预览（后端按场景/通道/示例变量渲染）
+export function previewTemplate(data) {
+  return request({
+    url: '/alert/template/preview',
+    method: 'post',
+    data: data
+  }).then(res => res.data)
+}

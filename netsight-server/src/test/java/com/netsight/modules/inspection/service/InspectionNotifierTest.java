@@ -1,9 +1,8 @@
 package com.netsight.modules.inspection.service;
 
 import com.netsight.modules.alert.entity.NotificationContact;
-import com.netsight.modules.alert.entity.NotificationTemplate;
-import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
-import com.netsight.modules.alert.service.NotificationChannelService;
+import com.netsight.modules.alert.message.MessageContext;
+import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.alert.service.NotificationContactService;
 import com.netsight.modules.inspection.entity.InspectionTask;
 import com.netsight.modules.system.entity.SysTenant;
@@ -29,13 +28,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 点检任务通知单元测试：有手机号命中联系人按模板编码展开发送；无手机号跳过不抛异常。
+ * 点检任务通知单元测试：有手机号命中联系人按场景展开发送；无手机号跳过不抛异常。
  */
 @ExtendWith(MockitoExtension.class)
 class InspectionNotifierTest {
 
-    @Mock private NotificationTemplateMapper templateMapper;
-    @Mock private NotificationChannelService channelService;
+    @Mock private MessageDispatchService dispatchService;
     @Mock private SysTenantMapper tenantMapper;
     @Mock private NotificationContactService contactService;
     @Mock private SysUserMapper userMapper;
@@ -44,11 +42,11 @@ class InspectionNotifierTest {
 
     @BeforeEach
     void setUp() {
-        notifier = new InspectionNotifier(templateMapper, channelService, tenantMapper, contactService, userMapper);
+        notifier = new InspectionNotifier(dispatchService, tenantMapper, contactService, userMapper);
     }
 
     @Test
-    void 执行人有手机号且命中联系人_按点检模板编码展开发送() {
+    void 执行人有手机号且命中联系人_按点检场景展开发送() {
         InspectionTask task = new InspectionTask();
         task.setId(500L);
         task.setTenantId(34L);
@@ -66,28 +64,21 @@ class InspectionNotifierTest {
         contact.setStatus(1);
         when(contactService.listByTenantAndPhone(34L, "13800000008")).thenReturn(List.of(contact));
 
-        NotificationTemplate tpl = new NotificationTemplate();
-        tpl.setId(90L);
-        tpl.setTenantId(34L);
-        tpl.setTemplateCode("tpl_inspection_dispatch");
-        when(templateMapper.selectOne(any())).thenReturn(tpl);
-        when(channelService.dispatch(any(), any(), any(), any(), any(), any())).thenReturn(List.of());
-
         SysTenant tenant = new SysTenant();
         tenant.setTenantName("测试租户");
         when(tenantMapper.selectById(34L)).thenReturn(tenant);
 
         notifier.notifyTaskGenerated(task, "核心交换机周巡检", 12, LocalDate.of(2026, 12, 5));
 
-        ArgumentCaptor<Map<String, Object>> varsCaptor = ArgumentCaptor.forClass(Map.class);
-        verify(channelService).dispatch(any(), any(), any(), any(), varsCaptor.capture(), any());
-        Map<String, Object> vars = varsCaptor.getValue();
-        assertEquals("核心交换机周巡检", vars.get("planName"));
+        ArgumentCaptor<MessageContext> ctxCaptor = ArgumentCaptor.forClass(MessageContext.class);
+        verify(dispatchService).dispatchByScene(ctxCaptor.capture(), any(List.class));
+        MessageContext ctx = ctxCaptor.getValue();
+        assertEquals("tpl_inspection_dispatch", ctx.getScene());
+        Map<String, String> vars = ctx.vars();
         assertEquals("核心交换机周巡检", vars.get("plan_name"));
-        assertEquals("IN20261205001", vars.get("taskNo"));
         assertEquals("IN20261205001", vars.get("task_no"));
-        assertEquals(12, vars.get("deviceCount"));
-        assertEquals(12, vars.get("device_count"));
+        assertEquals("陈国锋", vars.get("assignee_name"));
+        assertEquals("12", vars.get("device_count"));
         assertEquals("/m/inspection/500", vars.get("task_url"));
         assertEquals("待执行", vars.get("status_text"));
     }
@@ -102,6 +93,6 @@ class InspectionNotifierTest {
         // userMapper 默认返回 null：执行人无手机号，通知应跳过且不抛异常
 
         assertDoesNotThrow(() -> notifier.notifyTaskGenerated(task, "计划B", 3, LocalDate.of(2026, 12, 5)));
-        verify(channelService, never()).dispatch(any(), any(), any(), any(), any(), any());
+        verify(dispatchService, never()).dispatchByScene(any(), any());
     }
 }

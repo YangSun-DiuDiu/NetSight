@@ -11,6 +11,7 @@ import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.entity.NotificationLog;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.NotificationLogMapper;
+import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.alert.message.render.MessageRenderException;
 import com.netsight.modules.alert.message.render.MessageRenderer;
 import com.netsight.modules.alert.message.render.PushplusMessageRenderer;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -58,6 +61,7 @@ class MessageDispatchServiceTest {
     @Mock private NotifyChannelService notifyChannelService;
     @Mock private NotificationContactService contactService;
     @Mock private NotificationLogMapper logMapper;
+    @Mock private NotificationTemplateMapper templateMapper;
     @Mock private NotificationChannelSender smsSender;
     @Mock private NotificationChannelSender pushplusSender;
 
@@ -74,9 +78,12 @@ class MessageDispatchServiceTest {
                 new MapperBuilderAssistant(new MybatisConfiguration(), ""), NotificationLog.class);
         service = new MessageDispatchService(
                 templateResolver, rendererRegistry, channelRegistry,
-                notifyChannelService, contactService, logMapper, objectMapper);
+                notifyChannelService, contactService, logMapper, objectMapper, templateMapper);
         ReflectionTestUtils.setField(service, "retryIntervals", "0");
         when(logMapper.insert(any(NotificationLog.class))).thenReturn(1);
+        // 场景/直派链路：模板行透传后仅做基线兜底合并，mock 直接回传原行；旧链路用例不使用，故 lenient
+        org.mockito.Mockito.lenient().when(templateResolver.mergeWithBaseline(any(NotificationTemplate.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
@@ -214,6 +221,159 @@ class MessageDispatchServiceTest {
         assertEquals(1, logEntry.getSuccess());
         assertEquals(SCENE, logEntry.getSceneCode());
         verify(smsSender, times(1)).send(any(SendRequest.class));
+    }
+
+    // ---------- A1 模板行透传 / A3 camelCase 只读别名 ----------
+
+    @Test
+    void contentVarsCarryCamelAliasForLegacyTemplates() {
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "sms")));
+        when(templateResolver.resolve(TENANT_ID, SCENE, "sms", 100L)).thenReturn(smsTemplate());
+        when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
+        when(channelRegistry.get("sms")).thenReturn(smsSender);
+        when(contactService.resolveReceiversByChannel(anyList(), eq("sms"), any()))
+                .thenReturn(List.of("19900000009"));
+        when(smsSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(2L).build());
+
+        MessageContext c = MessageContext.builder(SCENE, TENANT_ID, "biz-a3")
+                .put("device_name", "核心交换机-1F").build();
+        service.dispatch(c, contacts(), List.of(100L));
+
+        ArgumentCaptor<SendRequest> captor = ArgumentCaptor.forClass(SendRequest.class);
+        verify(smsSender).send(captor.capture());
+        Map<String, Object> vars = captor.getValue().getContentVars();
+        assertEquals("核心交换机-1F", vars.get("device_name"));
+        assertEquals("核心交换机-1F", vars.get("deviceName"));
+    }
+
+    @Test
+    void sceneRowFamilySmsMatchesInstanceAliyunSmsWithoutSecondResolve() {
+        // 存量模板行 channel_type=sms，通道实例类型=aliyun_sms：族匹配通过，且不二次查询模板
+        NotificationTemplate sms = smsTemplate();
+        sms.setChannelType("sms");
+        sms.setChannelId(100L);
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(sms));
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "aliyun_sms")));
+        when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
+        when(channelRegistry.get("aliyun_sms")).thenReturn(smsSender);
+        when(contactService.resolveReceiversByChannel(anyList(), eq("aliyun_sms"), any()))
+                .thenReturn(List.of("19900000009"));
+        when(smsSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(2L).build());
+
+        List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
+
+        assertEquals(1, logs.size());
+        assertEquals(1, logs.get(0).getSuccess());
+        verify(templateResolver, never()).resolve(anyLong(), anyString(), anyString(), any());
+    }
+
+    // ---------- dispatchByScene / dispatchDirect ----------
+
+    @Test
+    void dispatchBySceneSendsToAllBoundChannels() {
+        NotificationTemplate sms = smsTemplate();
+        sms.setChannelId(100L);
+        NotificationTemplate push = pushplusTemplate();
+        push.setChannelId(200L);
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(sms, push));
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "sms")));
+        when(notifyChannelService.resolveChannels(List.of(200L), TENANT_ID))
+                .thenReturn(List.of(channel(200L, "pushplus")));
+        when(rendererRegistry.resolve(any(NotificationTemplate.class)))
+                .thenReturn(new SmsMessageRenderer())
+                .thenReturn(new PushplusMessageRenderer());
+        when(channelRegistry.get("sms")).thenReturn(smsSender);
+        when(channelRegistry.get("pushplus")).thenReturn(pushplusSender);
+        when(contactService.resolveReceiversByChannel(anyList(), eq("sms"), any()))
+                .thenReturn(List.of("19900000009"));
+        when(contactService.resolveReceiversByChannel(anyList(), eq("pushplus"), any()))
+                .thenReturn(List.of());
+        when(smsSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(2L).build());
+        when(pushplusSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(3L).build());
+
+        List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
+
+        assertEquals(2, logs.size());
+        assertEquals(1, logs.get(0).getSuccess());
+        assertEquals(1, logs.get(1).getSuccess());
+        verify(smsSender, times(1)).send(any(SendRequest.class));
+        verify(pushplusSender, times(1)).send(any(SendRequest.class));
+        // A1：场景链路模板行透传，不得再按实例类型二次查询模板
+        verify(templateResolver, never()).resolve(anyLong(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void dispatchBySceneNoTemplateWritesFailLogAndNeverCallsSender() {
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of());
+
+        List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
+
+        assertEquals(1, logs.size());
+        assertEquals(0, logs.get(0).getSuccess());
+        assertTrue(logs.get(0).getErrorMsg().contains("缺模板"));
+        verify(notifyChannelService, never()).resolveChannels(anyList(), eq(TENANT_ID));
+        verify(channelRegistry, never()).get(anyString());
+        verify(smsSender, never()).send(any(SendRequest.class));
+    }
+
+    @Test
+    void dispatchBySceneNeedsConfigTemplateNeverCallsSender() {
+        NotificationTemplate t = smsTemplate();
+        t.setChannelId(100L);
+        t.setNeedsConfig(1);
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(t));
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "sms")));
+
+        List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
+
+        assertEquals(1, logs.size());
+        assertEquals(0, logs.get(0).getSuccess());
+        assertTrue(logs.get(0).getErrorMsg().contains("模板待运营配置"));
+        verify(channelRegistry, never()).get(anyString());
+        verify(smsSender, never()).send(any(SendRequest.class));
+    }
+
+    @Test
+    void dispatchDirectUsesExplicitReceiversWithoutContactService() {
+        NotificationTemplate t = smsTemplate();
+        t.setChannelId(100L);
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(t));
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "sms")));
+        when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
+        when(channelRegistry.get("sms")).thenReturn(smsSender);
+        when(smsSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(4L).build());
+
+        List<NotificationLog> logs = service.dispatchDirect(ctx(), List.of("13800138000"));
+
+        assertEquals(1, logs.size());
+        assertEquals(1, logs.get(0).getSuccess());
+        verify(contactService, never()).resolveReceiversByChannel(anyList(), anyString(), any());
+        ArgumentCaptor<SendRequest> captor = ArgumentCaptor.forClass(SendRequest.class);
+        verify(smsSender, times(1)).send(captor.capture());
+        assertEquals(List.of("13800138000"), captor.getValue().getReceiverList());
+    }
+
+    @Test
+    void dispatchDirectNoTemplateWritesFailLogAndNeverCallsSender() {
+        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of());
+
+        List<NotificationLog> logs = service.dispatchDirect(ctx(), List.of("13800138000"));
+
+        assertEquals(1, logs.size());
+        assertEquals(0, logs.get(0).getSuccess());
+        assertTrue(logs.get(0).getErrorMsg().contains("缺模板"));
+        verify(channelRegistry, never()).get(anyString());
+        verify(smsSender, never()).send(any(SendRequest.class));
     }
 
     // ---------- 测试数据构造 ----------

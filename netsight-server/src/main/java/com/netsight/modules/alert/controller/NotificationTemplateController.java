@@ -2,7 +2,11 @@ package com.netsight.modules.alert.controller;
 
 import com.netsight.common.core.PageResult;
 import com.netsight.common.core.R;
+import com.netsight.modules.alert.entity.MessageScene;
+import com.netsight.modules.alert.entity.MessageVariable;
 import com.netsight.modules.alert.entity.NotificationTemplate;
+import com.netsight.modules.alert.message.MessageDictionaryService;
+import com.netsight.modules.alert.message.MessagePreviewRequest;
 import com.netsight.modules.alert.service.NotificationTemplateService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,6 +14,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import com.netsight.framework.aspectj.Log;
 
 /**
@@ -22,6 +27,7 @@ import com.netsight.framework.aspectj.Log;
 public class NotificationTemplateController {
 
     private final NotificationTemplateService templateService;
+    private final MessageDictionaryService dictionaryService;
 
     /**
      * 模板分页查询
@@ -75,5 +81,32 @@ public class NotificationTemplateController {
     public R<Void> delete(@PathVariable Long id) {
         templateService.deleteTemplate(id);
         return R.ok();
+    }
+
+    /**
+     * 场景字典（启用场景）
+     */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
+    @GetMapping("/scenes")
+    public R<List<MessageScene>> scenes() {
+        return R.ok(dictionaryService.listScenes());
+    }
+
+    /**
+     * 变量字典：公共变量 → 场景变量组 → 场景编码本身，按 varName 去重保序
+     */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
+    @GetMapping("/variables")
+    public R<List<MessageVariable>> variables(@RequestParam(required = false) String sceneCode) {
+        return R.ok(dictionaryService.listVariables(sceneCode));
+    }
+
+    /**
+     * 模板预览：解析模板 → 渲染，返回成功 / 缺模板 / 待运营配置 / 渲染失败四种状态
+     */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
+    @PostMapping("/preview")
+    public R<Map<String, Object>> preview(@RequestBody MessagePreviewRequest request) {
+        return R.ok(dictionaryService.preview(request));
     }
 }

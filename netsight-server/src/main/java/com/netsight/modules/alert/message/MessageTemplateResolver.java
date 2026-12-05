@@ -32,6 +32,23 @@ public class MessageTemplateResolver {
         return merge(override, baseline);
     }
 
+    /**
+     * 场景派发链路专用：调用方已按场景编码取出模板行，直接透传该行做基线字段兜底合并，
+     * 不再按通道实例类型二次查询。
+     * <p>兼容背景：存量模板行 channel_type 写族类型（sms），通道实例写实例类型（aliyun_sms），
+     * 若再拿实例类型回查模板，会遇到族类型行查不到而误落「缺模板」。
+     *
+     * @param override 场景链路已查到的模板行；为 null 返回 null
+     */
+    public NotificationTemplate mergeWithBaseline(NotificationTemplate override) {
+        if (override == null) {
+            return null;
+        }
+        NotificationTemplate baseline = templateMapper.selectBaseline(
+                override.getTemplateCode(), override.getChannelType());
+        return merge(override, baseline);
+    }
+
     private NotificationTemplate merge(NotificationTemplate override, NotificationTemplate baseline) {
         NotificationTemplate source = override != null ? override : baseline;
 

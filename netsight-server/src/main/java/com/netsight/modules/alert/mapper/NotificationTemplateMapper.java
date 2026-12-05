@@ -8,8 +8,25 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.List;
+
 @Mapper
 public interface NotificationTemplateMapper extends BaseMapper<NotificationTemplate> {
+
+    /**
+     * 按场景取该租户全部已绑定通道实例（channel_id 非空）的启用模板行。
+     * <p>异步线程无登录态，显式按 tenant_id 过滤并绕过多租户拦截器。
+     *
+     * @param tenantId  租户ID
+     * @param sceneCode 场景编码（template_code，tpl_xxx）
+     * @return 绑定了通道实例且启用、未删除的模板行；无匹配返回空列表
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT * FROM notification_template WHERE tenant_id = #{tenantId} " +
+            "AND template_code = #{sceneCode} AND channel_id IS NOT NULL " +
+            "AND enabled = 1 AND del_flag = 0")
+    List<NotificationTemplate> selectBySceneBoundChannels(@Param("tenantId") Long tenantId,
+                                                         @Param("sceneCode") String sceneCode);
 
     /**
      * 取租户覆盖行（绑定具体通道实例）。异步线程无登录态，显式按租户过滤并绕过多租户拦截器。

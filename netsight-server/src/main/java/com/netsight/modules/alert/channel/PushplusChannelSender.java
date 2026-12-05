@@ -90,20 +90,9 @@ public class PushplusChannelSender implements NotificationChannelSender {
             }
 
             // 2. 调用 PushPlus 官方 API
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("token", token);
-            payload.put("title", buildTitle(request));
-            payload.put("content", request.getContent() == null ? "" : request.getContent());
-            payload.put("template", "html");
-            // 群组推送（可选）：仅当调用方显式指定 extra.topic 时使用。
-            // 注意：PushPlus 的 topic 是"群组名称"，不是接收人标识——接收人列表不得映射为 topic，
-            // 否则平台返回 code=999"群组信息不存在"（服务端验证错误）。个人 token 推送无需 topic。
-            Object extraTopic = request.getExtra() == null ? null : request.getExtra().get("topic");
-            if (extraTopic != null && StringUtils.hasText(String.valueOf(extraTopic))) {
-                payload.put("topic", String.valueOf(extraTopic));
-            }
+            Map<String, Object> body = buildBody(request, token);
 
-            String resp = HttpUtil.post(apiUrl, JSONUtil.toJsonStr(payload), timeoutMs);
+            String resp = HttpUtil.post(apiUrl, JSONUtil.toJsonStr(body), timeoutMs);
             // 【优化】响应体可能较长，日志只保留前 500 字符，避免刷屏/泄露完整响应细节
             String logResp = (resp != null && resp.length() > 500) ? resp.substring(0, 500) + "...(truncated)" : resp;
             log.info("【PushPlus】租户={} 响应={}", request.getTenantId(), logResp);
@@ -173,7 +162,41 @@ public class PushplusChannelSender implements NotificationChannelSender {
         return tokenCrypto.decrypt(tenant.getPushplusToken());
     }
 
-    /** 组装标题（内容模板已带前缀时 title-prefix 置空即可） */
+    /**
+     * 组装 PushPlus 下发报文（包级可见，仅供单元测试断言）。
+     * 统一模型 payload 命中时标题/正文/格式直接取 payload；否则回落旧链路（标题前缀 + 默认告警文案）。
+     */
+    Map<String, Object> buildBody(SendRequest request, String token) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("token", token);
+        if (isUnifiedPayload(request.getPayload())) {
+            Map<String, Object> p = request.getPayload();
+            body.put("title", String.valueOf(p.get("title")));
+            body.put("content", p.get("content") == null ? "" : String.valueOf(p.get("content")));
+            String format = text(p.get("format"));
+            body.put("template", StringUtils.hasText(format) ? format : "html");
+        } else {
+            // 仅旧派发链路使用：标题仍拼前缀与默认「NetSight 设备告警」文案，格式固定 html
+            body.put("title", buildTitle(request));
+            body.put("content", request.getContent() == null ? "" : request.getContent());
+            body.put("template", "html");
+        }
+        // 群组推送（可选）：仅当调用方显式指定 extra.topic 时使用。
+        // 注意：PushPlus 的 topic 是"群组名称"，不是接收人标识——接收人列表不得映射为 topic，
+        // 否则平台返回 code=999"群组信息不存在"（服务端验证错误）。个人 token 推送无需 topic。
+        Object extraTopic = request.getExtra() == null ? null : request.getExtra().get("topic");
+        if (extraTopic != null && StringUtils.hasText(String.valueOf(extraTopic))) {
+            body.put("topic", String.valueOf(extraTopic));
+        }
+        return body;
+    }
+
+    /** 统一模型判别：payload 含非空 title 且 content 非 null；否则（含 legacy 标记）回落旧链路。 */
+    private boolean isUnifiedPayload(Map<String, Object> payload) {
+        return payload != null && StringUtils.hasText(text(payload.get("title"))) && payload.get("content") != null;
+    }
+
+    /** 组装标题——仅旧派发链路使用（内容模板已带前缀时 title-prefix 置空即可）。 */
     private String buildTitle(SendRequest request) {
         StringBuilder sb = new StringBuilder();
         if (StringUtils.hasText(titlePrefix)) {
@@ -182,5 +205,9 @@ public class PushplusChannelSender implements NotificationChannelSender {
         Object title = request.getExtra() == null ? null : request.getExtra().get("title");
         sb.append(title == null ? "NetSight 设备告警" : title);
         return sb.toString();
+    }
+
+    private static String text(Object v) {
+        return v == null ? null : String.valueOf(v);
     }
 }

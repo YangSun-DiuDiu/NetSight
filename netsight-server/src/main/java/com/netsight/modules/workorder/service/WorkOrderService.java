@@ -297,6 +297,33 @@ public class WorkOrderService {
                 ? "告警事件[" + event.getEventType() + "]自动生成工单，已指派给告警接收人[" + assignee.getName() + "]"
                 : "告警事件[" + event.getEventType() + "]自动生成联系单，等待管理员审核";
         addRecord(event.getTenantId(), order.getId(), "auto_create", "系统", recordContent);
+
+        // 自动命中维修人员时，事务提交后补发派单通知（与人工派单同一通知链路）；
+        // 通知移出数据库事务：HTTP + 重试不占用事务连接，通知失败不回滚建单，回滚时也不会发出不一致通知。
+        // 未命中维修人员（assignee 为空）不通知，保持待派单流程。
+        if (assignee != null) {
+            Repairer finalAssignee = assignee;
+            Runnable notifyTask = () -> {
+                try {
+                    notifier.notifyRepairer(order, finalAssignee);
+                } catch (Exception e) {
+                    log.error("工单[{}]自动派单通知发送失败（不影响工单状态）: {}",
+                            order.getOrderNo(), e.getMessage());
+                }
+            };
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        notifyTask.run();
+                    }
+                });
+            } else {
+                // 纯 Mockito 单测无事务上下文：直接执行，便于断言通知触发行为
+                notifyTask.run();
+            }
+        }
+
         log.info("告警事件[{}]自动生成工单[{}]{}", event.getId(), order.getOrderNo(),
                 assignee != null ? "，已指派给维修人员[" + assignee.getName() + "]" : "");
         pushOrder(order, "auto_create");

@@ -1,5 +1,14 @@
 # AGENTS.md — NetSight（NAMS）项目开发上下文
 
+> **【2026-12-05 H5 工作台首页（方案 C）· 已部署 115 并完成接口级验证】**：点检列表/填报页与后端接口早已存在，但登录固定落 `/m/orders`、导航无入口，用户手机端看不到点检任务。本轮按方案 C 落地工作台，并清理 12-20 旧格式测试任务、禁止未到期任务提前执行。
+> - **前端改动**：新增 `views/m/home.vue`（`/m/home`，四卡：点检待执行/逾期、工单待接单/维修中，点击进入对应列表页签；快捷入口：我的点检/我的工单/领料申请）；`permission.js` 与 `login.vue` 登录落地页统一改 `/m/home`；`orders.vue` 导航补“我的点检”并支持按 `query.status` 切页签；`inspections.vue` 增加“逾期”页签、`sort=planDateAsc`、待执行按“已逾期/今天/未来”分组、未来任务打“未到期”标签、导航补“我的工单”；`inspection-detail.vue` 未到期点“开始执行”弹提示并阻止请求。
+> - **后端改动**：`/inspection/task/list` 增加可选 `sort`，`planDateAsc` 时按计划日期升序（PC 传空保持原 DESC 排序不变）；`startTask` 增加校验：`planDate > 今天` 直接抛“任务计划日期为 X，尚未到执行日期，不能提前执行”。
+> - **数据清理**：租户 34 / plan 8 在 `2026-12-20` 的 11 条旧格式（按设备拆分、无 task_device 行）测试任务 id 201–211 已删除；删除前整行备份 `/opt/nams-server/backups/inspection-task-1220-20261205-h5home.sql`（11 条 INSERT 已在备份中核实）。待执行总数 20→9。
+> - **部署**：115，jar md5 `adff488424b926b6a15bc4b2fcf1bb6b`；备份 `netsight-server.jar.bak-h5-home-20261205-154527`、`dist.bak-h5-home-20261205-154527`；`/actuator/health` 200，`/`、`/m/login`、`/m/home`、`/m/inspections`、`/m/orders` 均 200；`RELEASES.md` 已追加台账。
+> - **验证**：15657477316（clientType=m）登录成功；工作台口径 待执行 9 / 逾期 0 / 待接单 0 / 维修中 0；`sort=planDateAsc` 首条 2026-12-05，默认排序仍 2026-12-22 在前；`POST /inspection/task/222/start` 返回上述拦截文案且任务状态保持 0。
+> - **提交**：`1a3ab2c`（feature/wechat-mp-full-support）。
+> - **回滚**：恢复 jar/dist 备份；被删任务用备份 SQL 回插。
+
 > **【2026-12-02 事件类型枚举补充网关离线/恢复 · 已部署 115 测试环境】**：网关离线/恢复事件（`gateway_offline`/`gateway_recovered`）已落库，但前端各页面事件类型下拉/文案/标签未覆盖，界面筛不出、展示英文编码。决策：网关事件**仅落库不推送**，不新增规则/模板/通道。
 > - **改动**（4 文件，纯新增 14 行）：`alert/event/index.vue` 下拉 `eventTypeOptions` + 文案 `eventTypeText` + 标签 `eventTypeTag` 补网关两类（离线 danger / 恢复 success）；`alert/rule/index.vue` 仅补文案/标签兜底，**规则下拉不加网关类型**（不配置推送）；`dashboard/index.vue`、`Board.vue` 的 `TYPE_MAP` 补网关文案。通知日志页为自由输入框、无枚举，未改。
 > - **部署**：仅前端 dist 上传 115.159.194.149 `/opt/nams-ui/dist`，后端未重启；旧包备份 `/opt/nams-ui/dist.bak-wechat-mp-20261202-215311`。

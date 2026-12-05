@@ -31,7 +31,9 @@ public class MybatisPlusConfig {
             // 流程引擎表：租户隔离由 Warm-Flow 自身 TenantHandler 处理（tenant_id varchar），
             // 避免与业务表 bigint 租户拦截器双重拼接
             "flow_definition", "flow_node", "flow_skip", "flow_instance",
-            "flow_task", "flow_his_task", "flow_user", "flow_form"
+            "flow_task", "flow_his_task", "flow_user", "flow_form",
+            // 消息模板场景/变量为平台级字典表，建表无 tenant_id 列，不参与租户过滤
+            "message_scene", "message_variable"
     );
 
     /**

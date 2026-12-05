@@ -1,6 +1,6 @@
 <template>
   <div class="m-orders linear-theme">
-    <van-nav-bar title="我的工单" class="light-navbar">
+    <van-nav-bar class="light-navbar">
       <template slot="right">
         <span class="nav-pill" @click="goInspections">我的点检</span>
         <span class="nav-pill" @click="goOutRequests">领料申请</span>

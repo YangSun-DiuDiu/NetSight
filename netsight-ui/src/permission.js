@@ -26,7 +26,7 @@ router.beforeEach((to, from, next) => {
     const token = getToken()
     if (to.path === '/m/login') {
       if (token) {
-        next('/m/orders')
+        next('/m/home')
       } else {
         next()
       }

@@ -55,7 +55,7 @@ export default {
   },
   created() {
     if (getToken()) {
-      this.$router.replace('/m/orders')
+      this.$router.replace('/m/home')
       return
     }
     const query = this.$route.query
@@ -112,15 +112,15 @@ export default {
         localStorage.setItem('Admin-User', JSON.stringify(res.data.user))
         if (bind.bound) {
           Toast('登录成功，微信消息已绑定')
-          this.$router.replace('/m/orders')
+          this.$router.replace('/m/home')
           return
         }
         Toast('登录成功')
         const message = bind.message || '微信消息未绑定，可稍后在联系人页绑定。'
         this.$dialog.alert({ title: '微信绑定提示', message }).then(() => {
-          this.$router.replace('/m/orders')
+          this.$router.replace('/m/home')
         }).catch(() => {
-          this.$router.replace('/m/orders')
+          this.$router.replace('/m/home')
         })
       }).catch(() => {
         this.loading = false

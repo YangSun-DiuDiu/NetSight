@@ -346,8 +346,8 @@ public class InspectionService {
 
     // ==================== 点检任务 ====================
 
-    /** 任务列表：管理员看全部，普通角色看"我的任务"（assignee_id=当前用户） */
-    public PageResult<InspectionTask> pageTask(long pageNum, long pageSize, String targetName, Integer status, Boolean my) {
+    /** 任务列表：管理员看全部，普通角色看"我的任务"（assignee_id=当前用户）；sort=planDateAsc 供 H5 按日期升序 */
+    public PageResult<InspectionTask> pageTask(long pageNum, long pageSize, String targetName, Integer status, Boolean my, String sort) {
         Page<InspectionTask> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<InspectionTask> wrapper = new LambdaQueryWrapper<InspectionTask>()
                 .like(StringUtils.hasText(targetName), InspectionTask::getTargetName, targetName)
@@ -364,7 +364,12 @@ public class InspectionService {
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(InspectionTask::getTenantId, SecurityUtils.getTenantId());
         }
-        wrapper.orderByDesc(InspectionTask::getPlanDate).orderByAsc(InspectionTask::getStatus).orderByDesc(InspectionTask::getId);
+        if ("planDateAsc".equals(sort)) {
+            // H5：按计划日期升序，便于“今天/未来”分组且跨页不乱序
+            wrapper.orderByAsc(InspectionTask::getPlanDate).orderByAsc(InspectionTask::getStatus).orderByDesc(InspectionTask::getId);
+        } else {
+            wrapper.orderByDesc(InspectionTask::getPlanDate).orderByAsc(InspectionTask::getStatus).orderByDesc(InspectionTask::getId);
+        }
         Page<InspectionTask> result = taskMapper.selectPage(page, wrapper);
         fillTaskDeviceCounts(result.getRecords());
         return PageResult.of(result.getTotal(), result.getRecords());
@@ -455,6 +460,13 @@ public class InspectionService {
         checkTaskAssignee(task);
         if (task.getStatus() == null || (task.getStatus() != 0 && task.getStatus() != 3)) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "仅待执行/逾期任务可开始");
+        }
+        // 【业务约束】不允许提前执行：计划日期未到则拦截并提示
+        LocalDate planDate = task.getPlanDate();
+        LocalDate today = LocalDate.now();
+        if (planDate != null && planDate.isAfter(today)) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "任务计划日期为 " + planDate.format(DateTimeFormatter.ISO_LOCAL_DATE) + "，尚未到执行日期，不能提前执行");
         }
         InspectionTask update = new InspectionTask();
         update.setId(id);

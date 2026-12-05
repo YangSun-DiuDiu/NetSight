@@ -143,7 +143,7 @@
 <script>
 import request from '@/utils/request'
 import { getToken } from '@/utils/auth'
-import { Toast } from 'vant'
+import { Toast, Dialog } from 'vant'
 
 export default {
   name: 'MInspectionDetail',
@@ -210,7 +210,22 @@ export default {
         fileList: []
       }]
     },
+    todayStr() {
+      const d = new Date()
+      const m = String(d.getMonth() + 1).padStart(2, '0')
+      const day = String(d.getDate()).padStart(2, '0')
+      return d.getFullYear() + '-' + m + '-' + day
+    },
     startTask() {
+      // 【业务约束】计划日期未到不允许提前执行，先给出明确提示
+      const planDate = this.task.planDate ? String(this.task.planDate).slice(0, 10) : ''
+      if (planDate && planDate > this.todayStr()) {
+        Dialog.alert({
+          title: '尚未到执行日期',
+          message: '该任务计划日期为 ' + planDate + '，未到执行日期，暂不能开始执行。'
+        })
+        return
+      }
       this.starting = true
       request.post('/inspection/task/' + this.taskId + '/start').then(() => {
         this.starting = false

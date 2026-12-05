@@ -16,6 +16,13 @@ const mobileRoutes = [
     meta: { title: '登录' }
   },
   {
+    path: '/m/home',
+    name: 'MHome',
+    component: () => import('@/views/m/home'),
+    hidden: true,
+    meta: { title: '工作台', requireAuth: true }
+  },
+  {
     path: '/m/orders',
     name: 'MOrders',
     component: () => import('@/views/m/orders'),

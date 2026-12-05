@@ -114,8 +114,9 @@ public class InspectionController {
                                                   @RequestParam(defaultValue = "10") long pageSize,
                                                   @RequestParam(required = false) String targetName,
                                                   @RequestParam(required = false) Integer status,
-                                                  @RequestParam(required = false) Boolean my) {
-        return R.ok(inspectionService.pageTask(pageNum, pageSize, targetName, status, my));
+                                                  @RequestParam(required = false) Boolean my,
+                                                  @RequestParam(required = false) String sort) {
+        return R.ok(inspectionService.pageTask(pageNum, pageSize, targetName, status, my, sort));
     }
 
     @PreAuthorize("isAuthenticated()")

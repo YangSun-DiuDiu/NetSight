@@ -2,6 +2,7 @@
   <div class="m-orders linear-theme">
     <van-nav-bar title="我的工单" class="light-navbar">
       <template slot="right">
+        <span class="nav-pill" @click="goInspections">我的点检</span>
         <span class="nav-pill" @click="goOutRequests">领料申请</span>
         <van-icon name="share-o" size="20" color="#5e6ad2" class="nav-icon" @click="handleLogout" />
       </template>
@@ -67,6 +68,15 @@ export default {
     }
     this.loadData()
   },
+  watch: {
+    // 从工作台等入口带 status 再次进入时，切换到对应页签
+    '$route.query.status'(val) {
+      if ((val === '1' || val === '2' || val === '3') && val !== this.active) {
+        this.active = val
+        this.loadData()
+      }
+    }
+  },
   methods: {
     loadData() {
       this.pageNum = 1
@@ -113,6 +123,9 @@ export default {
     },
     goOutRequests() {
       this.$router.push('/m/out-requests')
+    },
+    goInspections() {
+      this.$router.push('/m/inspections')
     },
     handleLogout() {
       Dialog.confirm({

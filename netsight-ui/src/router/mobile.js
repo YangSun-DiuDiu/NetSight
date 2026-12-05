@@ -35,6 +35,20 @@ const mobileRoutes = [
     component: () => import('@/views/m/out-requests'),
     hidden: true,
     meta: { title: '我的领料申请', requireAuth: true }
+  },
+  {
+    path: '/m/inspections',
+    name: 'MInspections',
+    component: () => import('@/views/m/inspections'),
+    hidden: true,
+    meta: { title: '我的点检', requireAuth: true }
+  },
+  {
+    path: '/m/inspection/:id',
+    name: 'MInspectionDetail',
+    component: () => import('@/views/m/inspection-detail'),
+    hidden: true,
+    meta: { title: '点检填报', requireAuth: true }
   }
 ]
 

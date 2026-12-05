@@ -1,0 +1,119 @@
+package com.netsight.modules.alert.message;
+
+import lombok.Getter;
+
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 统一消息上下文：业务动作 → 场景 + 规范变量字典，与通道、模板解耦。
+ * <p>变量统一存 snake_case；{@link #getVar(String)} 内部按 camelCase / 历史别名兜底读取。
+ */
+@Getter
+public class MessageContext {
+
+    /** 场景编码（tpl_xxx） */
+    private final String scene;
+
+    /** 租户ID */
+    private final Long tenantId;
+
+    /** 业务ID（去重/追溯） */
+    private final String bizId;
+
+    /** 标题（渲染前业务侧给出的标题，可被模板标题覆盖） */
+    private final String title;
+
+    /** 事件级别 */
+    private final String severity;
+
+    /** 跳转地址 */
+    private final String jumpUrl;
+
+    /** 发生时间 */
+    private final LocalDateTime occurredAt;
+
+    /** 规范变量字典（snake_case） */
+    private final Map<String, String> vars;
+
+    private MessageContext(Builder b) {
+        this.scene = b.scene;
+        this.tenantId = b.tenantId;
+        this.bizId = b.bizId;
+        this.title = b.title == null ? "" : b.title;
+        this.severity = b.severity == null ? "" : b.severity;
+        this.jumpUrl = b.jumpUrl == null ? "" : b.jumpUrl;
+        this.occurredAt = b.occurredAt == null ? LocalDateTime.now() : b.occurredAt;
+        this.vars = Map.copyOf(b.vars);
+    }
+
+    public static Builder builder(String scene, Long tenantId, String bizId) {
+        return new Builder(scene, tenantId, bizId);
+    }
+
+    /** 按规范名/别名取值；缺失返回空串。 */
+    public String getVar(String name) {
+        return MessageVars.resolve(vars, name);
+    }
+
+    /** 不可变变量字典副本。 */
+    public Map<String, String> vars() {
+        return vars;
+    }
+
+    public static final class Builder {
+
+        private final String scene;
+        private final Long tenantId;
+        private final String bizId;
+        private String title = "";
+        private String severity = "";
+        private String jumpUrl = "";
+        private LocalDateTime occurredAt;
+        private final Map<String, String> vars = new HashMap<>();
+
+        private Builder(String scene, Long tenantId, String bizId) {
+            this.scene = scene;
+            this.tenantId = tenantId;
+            this.bizId = bizId;
+        }
+
+        public Builder title(String title) {
+            this.title = title;
+            return this;
+        }
+
+        public Builder severity(String severity) {
+            this.severity = severity;
+            return this;
+        }
+
+        public Builder jumpUrl(String jumpUrl) {
+            this.jumpUrl = jumpUrl;
+            return this;
+        }
+
+        public Builder occurredAt(LocalDateTime occurredAt) {
+            this.occurredAt = occurredAt;
+            return this;
+        }
+
+        /** 写入规范变量；null 归一化为空串。 */
+        public Builder put(String key, String value) {
+            this.vars.put(key, value == null ? "" : value);
+            return this;
+        }
+
+        public Builder putAll(Map<String, String> values) {
+            if (values != null) {
+                values.forEach(this::put);
+            }
+            return this;
+        }
+
+        public MessageContext build() {
+            return new MessageContext(this);
+        }
+    }
+}

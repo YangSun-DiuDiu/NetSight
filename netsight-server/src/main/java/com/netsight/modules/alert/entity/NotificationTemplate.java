@@ -32,6 +32,18 @@ public class NotificationTemplate extends BaseEntity {
     /** 模板内容（{{device_name}} 占位符） */
     private String content;
 
+    /** 标题模板（PushPlus 标题 / 日志摘要） */
+    private String titleTemplate;
+
+    /** 通道私有渲染参数 JSON（短信模板号+paramMap、微信 fields+templateId 等） */
+    private String renderSpecJson;
+
+    /** 渲染版本：1=旧逻辑（Legacy），2=统一模型 */
+    private Integer specVersion;
+
+    /** 1=参数缺失待运营配置，禁止发送 */
+    private Integer needsConfig;
+
     /** 是否启用 */
     private Integer enabled;
 }

@@ -6,7 +6,7 @@
 > - **数据清理**：租户 34 / plan 8 在 `2026-12-20` 的 11 条旧格式（按设备拆分、无 task_device 行）测试任务 id 201–211 已删除；删除前整行备份 `/opt/nams-server/backups/inspection-task-1220-20261205-h5home.sql`（11 条 INSERT 已在备份中核实）。待执行总数 20→9。
 > - **部署**：115，jar md5 `adff488424b926b6a15bc4b2fcf1bb6b`；备份 `netsight-server.jar.bak-h5-home-20261205-154527`、`dist.bak-h5-home-20261205-154527`；`/actuator/health` 200，`/`、`/m/login`、`/m/home`、`/m/inspections`、`/m/orders` 均 200；`RELEASES.md` 已追加台账。
 > - **验证**：15657477316（clientType=m）登录成功；工作台口径 待执行 9 / 逾期 0 / 待接单 0 / 维修中 0；`sort=planDateAsc` 首条 2026-12-05，默认排序仍 2026-12-22 在前；`POST /inspection/task/222/start` 返回上述拦截文案且任务状态保持 0。
-> - **提交**：`1a3ab2c`（feature/wechat-mp-full-support）。
+> - **提交**：`1a3ab2c`（代码）、`3629937`（文档与上下文）。**GitHub 推送未完成**：本轮网络到 github.com:443 持续超时/重置（多个 IP 均失败），提交已保存在本地，网络恢复后需 `git push origin feature/wechat-mp-full-support`。
 > - **回滚**：恢复 jar/dist 备份；被删任务用备份 SQL 回插。
 
 > **【2026-12-02 事件类型枚举补充网关离线/恢复 · 已部署 115 测试环境】**：网关离线/恢复事件（`gateway_offline`/`gateway_recovered`）已落库，但前端各页面事件类型下拉/文案/标签未覆盖，界面筛不出、展示英文编码。决策：网关事件**仅落库不推送**，不新增规则/模板/通道。

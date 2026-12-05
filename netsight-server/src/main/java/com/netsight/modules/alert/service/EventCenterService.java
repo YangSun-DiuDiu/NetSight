@@ -62,8 +62,8 @@ public class EventCenterService {
 
     /**
      * 设备类事件 → 统一消息场景映射。
-     * 仅这五类事件走 {@link MessageDispatchService} 场景派发；其它 eventType（stock_low、manual、
-     * user_operation 等）一律保持旧 {@link NotificationChannelService#dispatch} 链路，避免扩大回归面。
+     * 仅这五类事件由规则派发链路走 {@link MessageDispatchService} 场景派发；其余规则触发类型
+     * （stock_low、order_dispatch 等）仍保持旧 {@link NotificationChannelService#dispatch} 链路。
      */
     private static final Map<String, String> SCENE_MAP = Map.of(
             "device_offline", "tpl_device_offline",
@@ -71,6 +71,20 @@ public class EventCenterService {
             "device_recovered", "tpl_device_recovered",
             "device_cpu_high", "tpl_device_cpu_high",
             "device_mem_high", "tpl_device_mem_high");
+
+    /**
+     * 手动发送事件类型 → 统一消息场景编码映射。手动入口（/alert/event/manual）已迁入统一派发链路，
+     * 按所选通道实例 ID 列表解析模板；未识别事件类型回退 {@code tpl_manual}。
+     */
+    private static final Map<String, String> MANUAL_SCENE_MAP = Map.ofEntries(
+            Map.entry("manual_notify", "tpl_manual"),
+            Map.entry("stock_low", "tpl_stock_low"),
+            Map.entry("order_dispatch", "tpl_order_dispatch"),
+            Map.entry("device_offline", "tpl_device_offline"),
+            Map.entry("device_line_abnormal", "tpl_device_line"),
+            Map.entry("device_recovered", "tpl_device_recovered"),
+            Map.entry("device_cpu_high", "tpl_device_cpu_high"),
+            Map.entry("device_mem_high", "tpl_device_mem_high"));
 
     private final EventRecordMapper eventMapper;
     private final NotificationRuleService ruleService;
@@ -256,8 +270,10 @@ public class EventCenterService {
     }
 
     /**
-     * 手动发送分发（不参与去重，直接发送并记录）
-     * 注意：pushplus 通道忽略接收人按租户 token 群发，故 contacts 为空也允许发送（仅 pushplus 场景）。
+     * 手动发送分发（不参与去重，直接发送并记录）。
+     * 已迁入统一消息模型：组装 {@link MessageContext} 后按所选通道实例 ID 列表派发，
+     * 模板经「租户覆盖行优先 + 平台基线兜底」解析；pushplus 通道忽略接收人按租户 token 群发，
+     * 故 contacts 为空也允许发送（仅 pushplus 场景）。
      */
     private void dispatchManual(EventRecord event, List<Long> contactIds, List<Long> channels, String content) {
         if (channels == null || channels.isEmpty()) {
@@ -266,9 +282,9 @@ public class EventCenterService {
         }
         try {
             List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
-            Map<String, Object> vars = new HashMap<>(buildVars(event));
-            vars.put("content", content == null ? "" : content);
-            List<NotificationLog> logs = channelService.dispatch(event, null, contacts, channels, vars, null);
+            String scene = MANUAL_SCENE_MAP.getOrDefault(event.getEventType(), "tpl_manual");
+            MessageContext ctx = buildManualContext(event, scene, content);
+            List<NotificationLog> logs = dispatchService.dispatch(ctx, contacts, channels);
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
             String status = failCount == 0 ? "sent" : (failCount == logs.size() ? "failed" : "part_failed");
             markEvent(event.getId(), status, null, null);
@@ -276,6 +292,26 @@ public class EventCenterService {
             log.error("手动发送失败 eventId={}: {}", event.getId(), e.getMessage(), e);
             markEvent(event.getId(), "failed", null, null);
         }
+    }
+
+    /**
+     * 组装手动通知上下文：变量只写规范 snake_case，剔除旧链路字面别名键 device_location；
+     * 正文写入 content 变量，标题取手动正文（模板标题非空时由渲染器覆盖）。
+     */
+    private MessageContext buildManualContext(EventRecord event, String scene, String content) {
+        MessageContext.Builder builder = MessageContext.builder(scene, event.getTenantId(), event.getBizId())
+                .title(nullToEmpty(content))
+                .severity(nullToEmpty(event.getSeverity()));
+        Map<String, Object> vars = buildVars(event);
+        vars.forEach((k, v) -> {
+            // device_location 仅是旧渲染链路的字面键备份，统一模型上下文只保留规范 snake_case（location）
+            if ("device_location".equals(k)) {
+                return;
+            }
+            builder.put(k, v == null ? "" : String.valueOf(v));
+        });
+        builder.put("content", content == null ? "" : content);
+        return builder.build();
     }
 
     /**

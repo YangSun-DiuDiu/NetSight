@@ -109,8 +109,8 @@
       <el-table-column label="工单编号" prop="orderNo" width="300" show-overflow-tooltip  align="center"/>
       <el-table-column label="来源" width="120" align="center">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="scope.row.sourceType === 'event' ? 'danger' : 'info'">
-            {{ scope.row.sourceType === 'event' ? '告警' : '手动' }}
+          <el-tag size="mini" :type="sourceTagType(scope.row.sourceType)">
+            {{ sourceText(scope.row.sourceType) }}
           </el-tag>
         </template>
       </el-table-column>
@@ -303,7 +303,7 @@
               {{ detail.order.severity === 'critical' ? '高危' : (detail.order.severity === 'warning' ? '一般' : '信息') }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="来源">{{ detail.order.sourceType === 'event' ? '告警事件自动生成' : '手动创建' }}</el-descriptions-item>
+          <el-descriptions-item label="来源">{{ sourceDetailText(detail.order.sourceType) }}</el-descriptions-item>
           <el-descriptions-item label="维修人员">{{ detail.order.repairerName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="派单时间">{{ detail.order.dispatchTime || '-' }}</el-descriptions-item>
           <el-descriptions-item label="维修开始">{{ detail.order.repairStartTime || '-' }}</el-descriptions-item>
@@ -560,7 +560,17 @@ export default {
       this.knowledgeVisible = true
     },
     faultTypeText(t) {
-      return { offline: '设备离线', line_abnormal: '链路异常', manual: '手动报修' }[t] || t
+      return { offline: '设备离线', line_abnormal: '链路异常', manual: '手动报修', inspection: '点检异常' }[t] || t
+    },
+    // 工单来源标签：event 告警 / inspection 点检 / manual 手动
+    sourceText(t) {
+      return { event: '告警', inspection: '点检', manual: '手动' }[t] || '手动'
+    },
+    sourceTagType(t) {
+      return { event: 'danger', inspection: 'warning', manual: 'info' }[t] || 'info'
+    },
+    sourceDetailText(t) {
+      return { event: '告警事件自动生成', inspection: '点检异常自动生成', manual: '手动创建' }[t] || '手动创建'
     },
     deviceTypeText(t) {
       return { network: '网络设备', camera: '摄像头', nvr: 'NVR', door_controller: '门禁控制器' }[t] || t

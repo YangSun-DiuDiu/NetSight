@@ -189,6 +189,12 @@ def analyze(templates, channels, scenes, variables):
         if raw_code != code:
             item["notes"].append("历史别名 %s，归并到 %s 后停用" % (raw_code, code))
             item["act"] = "disable"
+        # 平台基线行（tenant_id=0）不参与存量清洗：不校验实例绑定、不升级、不停用
+        if t["tenant_id"] == 0:
+            item["act"] = "baseline"
+            item["notes"].append("平台基线行，仅作覆盖回落兜底，不参与存量清洗")
+            results.append(item)
+            continue
         ch = channel_map.get(t["cid"]) if t["cid"] else None
 
         if code not in scene_map:
@@ -335,7 +341,8 @@ def render_report(results, scenes, applied):
     lines.append("- 生成时间：%s" % time.strftime("%Y-%m-%d %H:%M:%S"))
     lines.append("- 模式：%s" % ("已写库（--apply）" if applied else "预演（未改库）"))
     lines.append("- 模板总数：%d" % len(results))
-    for act, label in (("upgrade", "升级为统一模型"), ("keep", "保持不变"), ("disable", "停用待配置")):
+    for act, label in (("upgrade", "升级为统一模型"), ("keep", "保持不变"),
+                       ("baseline", "平台基线行"), ("disable", "停用待配置")):
         lines.append("- %s：%d" % (label, sum(1 for r in results if r["act"] == act)))
     lines.append("")
     lines.append("## 一、升级明细")
@@ -347,7 +354,16 @@ def render_report(results, scenes, applied):
             lines.append("| %s | %s | %s | %s | %s | %s |" % (
                 r["id"], r["tenant_id"], r["code"], r["ctype"], r["cid"], "；".join(r["notes"])))
     lines.append("")
-    lines.append("## 二、停用清单（needs_config=1, enabled=0）")
+    lines.append("## 二、平台基线行（tenant_id=0，仅作覆盖回落兜底）")
+    lines.append("")
+    lines.append("| 模板ID | 场景 | 通道 | 说明 |")
+    lines.append("|---|---|---|---|")
+    for r in ordered:
+        if r["act"] == "baseline":
+            lines.append("| %s | %s | %s | %s |" % (
+                r["id"], r["code"], r["ctype"], "；".join(r["notes"])))
+    lines.append("")
+    lines.append("## 三、停用清单（needs_config=1, enabled=0）")
     lines.append("")
     lines.append("| 模板ID | 租户 | 场景 | 通道 | 通道实例 | 原因 |")
     lines.append("|---|---|---|---|---|---|")
@@ -356,7 +372,7 @@ def render_report(results, scenes, applied):
             lines.append("| %s | %s | %s | %s | %s | %s |" % (
                 r["id"], r["tenant_id"], r["code"], r["ctype"], r["cid"], "；".join(r["notes"])))
     lines.append("")
-    lines.append("## 三、待运营配置清单")
+    lines.append("## 四、待运营配置清单")
     lines.append("")
     lines.append("| 租户 | 场景 | 通道 | 需要做的事 |")
     lines.append("|---|---|---|---|")
@@ -387,7 +403,7 @@ def render_report(results, scenes, applied):
         seen.add(key)
         lines.append("| %s | %s | %s | %s |" % (r["tenant_id"], r["code"], r["ctype"], todo))
     lines.append("")
-    lines.append("## 四、场景字典")
+    lines.append("## 五、场景字典")
     lines.append("")
     lines.append("| 场景 | 名称 | 变量组 | 默认标题 |")
     lines.append("|---|---|---|---|")
@@ -462,8 +478,9 @@ def main():
             fh.write(report)
         print("报告：%s" % local)
 
-        counts = {k: sum(1 for r in results if r["act"] == k) for k in ("upgrade", "keep", "disable")}
-        print("统计：升级 %(upgrade)s / 保持 %(keep)s / 停用 %(disable)s" % counts)
+        counts = {k: sum(1 for r in results if r["act"] == k)
+                  for k in ("upgrade", "keep", "baseline", "disable")}
+        print("统计：升级 %(upgrade)s / 保持 %(keep)s / 基线 %(baseline)s / 停用 %(disable)s" % counts)
 
         if args.apply:
             n = apply_changes(server, results, args.db, args.db_user, args.db_password)

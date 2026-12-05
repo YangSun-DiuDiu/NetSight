@@ -165,7 +165,28 @@ VALUES
    2, 0, 1, NOW(), NOW(), 0);
 
 -- ----------------------------------------------------------------------------
--- 6. 校验查询（执行后人工确认）
+-- 6. 平台基线模板（tenant_id=0）种子（模板继承解析在 P1 落地时补齐各场景基线行）
+--    规则：
+--      * channel_id=NULL，不绑定通道实例；spec_version=2，enabled=1，needs_config=0；
+--      * 短信基线仅存默认正文（日志/预览兜底），不含 providerTemplateCode，
+--        供应商模板号由租户覆盖行提供；
+--      * 微信基线只存 fields 字段布局与 urlTemplate，templateId 由覆盖行回填；
+--      * PushPlus 基线存默认正文与 titleTemplate。
+--    合并规则：覆盖行非空字段优先，缺失字段从基线补；基线不携带任何凭据。
+--    示例（设备离线 PushPlus 基线，落地时按 message_variable 字典补齐其余场景）：
+-- INSERT INTO `notification_template`
+--   (`tenant_id`, `template_code`, `template_name`, `channel_type`, `channel_id`,
+--    `content`, `title_template`, `render_spec_json`, `spec_version`, `needs_config`,
+--    `enabled`, `create_time`, `update_time`, `del_flag`)
+-- VALUES
+--   (0, 'tpl_device_offline', '设备离线告警基线', 'pushplus', NULL,
+--    '设备 {{device_name}}（{{device_ip}}）于 {{time}} 离线，位置：{{location}}。',
+--    '{{scene_title}}',
+--    JSON_OBJECT('titleTemplate', '{{scene_title}}', 'format', 'html'),
+--    2, 0, 1, NOW(), NOW(), 0);
+
+-- ----------------------------------------------------------------------------
+-- 7. 校验查询（执行后人工确认）
 -- ----------------------------------------------------------------------------
 -- SELECT COUNT(*) AS scenes FROM message_scene;
 -- SELECT COUNT(*) AS variables FROM message_variable;

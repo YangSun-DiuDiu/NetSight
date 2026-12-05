@@ -50,6 +50,7 @@
 4. 变量缺失时**拒绝发送**并给出缺失变量名，禁止“发出去但内容空白”。
 5. 日志能回答“用户实际收到了什么”：保存通道模板号与实际参数。
 6. 模板页可按场景编辑、预览、测试发送；未知变量在保存时被拦截。
+7. 平台基线模板（`tenant_id=0`）+ 租户覆盖：新租户开箱继承基线，需要差异化时再写覆盖行，不再按租户复制整套模板。
 
 ### 2.2 非目标（本轮不做）
 
@@ -170,6 +171,30 @@ ctx.putDevice(device)        // device_name/device_ip/device_type/location/devic
 
 正文仍用 `content`（支持 Markdown/HTML），标题模板化，解决“所有推送都叫设备告警”的问题。
 
+#### 3.3.1 平台基线与租户覆盖（本轮落地）
+
+模板行分两层：
+
+| 层 | `tenant_id` | 绑定实例 | 携带内容 |
+|---|---|---|---|
+| 基线行 | `0` | `channel_id=NULL`，不绑定实例 | 场景默认正文、字段布局、标题模板、兜底值 |
+| 覆盖行 | 本租户 ID | 绑定本租户启用实例 | 覆盖文案/字段/私有参数；供应商模板号只能写在这里 |
+
+**模板解析顺序**（`MessageTemplateResolver`，由 DispatchService 调用）：
+
+1. 按 `scene_code + tenant_id` 找启用、绑定实例的覆盖行；
+2. 覆盖行缺失的字段（正文、字段布局、标题模板）回落到同场景基线行；
+3. 覆盖行与基线都缺必需项 → 判定缺模板，失败并落日志；
+4. 基线行本身不直接发送，只作为兜底文案/布局来源。
+
+**合并规则**：覆盖行非空字段优先；未配置字段从基线补；基线不含任何凭据，凭据始终来自 `notify_channel` 实例。
+
+**内容边界**：
+
+- 可进基线：通用文案措辞、微信字段顺序与兜底值、PushPlus 标题模板；
+- 必须写在覆盖行：短信 `providerTemplateCode`/签名、微信 `templateId`（模板号绑定具体服务号/供应商，跨账号不通用）、通道凭据；
+- 新租户开通：不复制模板行，直接继承基线；需要差异化时再写覆盖行。
+
 ### 3.4 渲染器（Renderer）
 
 ```java
@@ -220,6 +245,7 @@ SendResult send(RenderedMessage message, List<String> receivers,
 | 新增 | `modules/alert/message/MessageContext.java` | 上下文与 Builder |
 | 新增 | `modules/alert/message/MessageContextFactory.java` | 设备/工单/点检/库存/登录变量装配 |
 | 新增 | `modules/alert/message/MessageDispatchService.java` | 选模板→渲染→发送→日志 |
+| 新增 | `modules/alert/message/MessageTemplateResolver.java` | 覆盖优先、基线回落的模板解析与字段合并 |
 | 新增 | `modules/alert/message/render/MessageRenderer.java` | 渲染接口 |
 | 新增 | `modules/alert/message/render/RenderedMessage.java` | 渲染产物 |
 | 新增 | `modules/alert/message/render/SmsMessageRenderer.java` | 短信参数映射 |
@@ -324,6 +350,16 @@ ALTER TABLE notification_log
 }
 ```
 
+### 5.5 平台基线模板种子
+
+基线行统一 `tenant_id=0`、`channel_id=NULL`、`spec_version=2`、`enabled=1`、`needs_config=0`：
+
+- **短信基线**：只存默认正文（日志/预览兜底），`render_spec_json` 不含 `providerTemplateCode`；供应商模板号由租户覆盖行提供；
+- **微信基线**：`render_spec_json.fields` 默认字段布局 + `urlTemplate`，`templateId` 留空，由覆盖行回填；
+- **PushPlus 基线**：默认正文 + `titleTemplate`。
+
+基线种子的具体文案在 P1 实现时按第 4 节变量字典补齐；基线行不参与迁移脚本的存量清洗。
+
 ---
 
 ## 6. 关键流程
@@ -379,9 +415,9 @@ AuthService.sendSmsCode
 | 阶段 | 内容 | 可回滚 |
 |---|---|---|
 | P0 止血 | 清洗 `9001/100/测试内容`、微信占位模板号；点检短信统一到通道 16；PushPlus 标题按场景 | 是（仅数据） |
-| P1 模型 | DDL、MessageContext、三个 Renderer、Sender 收窄、日志快照；登录验证码接入 | 是（spec_version=1 兜底） |
-| P2 迁移 | 按场景把模板行升级到 `spec_version=2`；补齐缺失的阿里云模板与微信模板号 | 是（恢复备份） |
-| P3 治理 | 平台默认模板 + 租户覆盖；模板页预览/测试发送；自动派单补通知 | 是 |
+| P1 模型 | DDL、MessageContext、三个 Renderer、Sender 收窄、日志快照；登录验证码接入；基线 + 覆盖继承解析（`MessageTemplateResolver`） | 是（spec_version=1 兜底） |
+| P2 迁移 | 存量模板行升级到 `spec_version=2`；运营申请后回填阿里云模板号 / 微信模板 ID 并启用对应行 | 是（恢复备份） |
+| P3 治理 | 模板页预览/测试发送；自动派单补通知 | 是 |
 
 ### 7.3 清洗规则（脚本实现）
 
@@ -398,9 +434,10 @@ AuthService.sendSmsCode
 
 ### 7.4 34 个租户模板的处理策略
 
-- 本轮不批量复制、不批量重建；只做“校验 + 停用不可用项 + 能自动推导的升级”；
-- 缺失阿里云模板的场景（工单、库存、手动）统一列入清单，由运营在阿里云控制台申请后回填；
-- P3 完成后新租户不再复制模板行，改为继承平台默认模板。
+- 本轮不批量复制、不批量重建存量；只做“校验 + 停用不可用项 + 能自动推导的升级”；
+- 工单派单、库存预警、手动通知三类短信在阿里云无独立模板，迁移后置 `needs_config=1, enabled=0` 停发；运营申请模板后，在覆盖行回填 `providerTemplateCode`/`paramMap` 并启用；
+- 微信“点检任务提醒”占位 `templateId` 的行停用待回填；正式模板 ID 申请后回填并启用；
+- 基线 + 覆盖本轮落地后，新租户不再复制模板行，直接继承平台基线，需要差异化时再写覆盖行。
 
 ---
 
@@ -414,17 +451,19 @@ AuthService.sendSmsCode
 | 日志对账 | `payload_json` 中的 `providerTemplateCode`/`templateId` 与供应商后台记录一致 |
 | 登录验证码 | 短信验证码在模板页可见、可切换通道、可在 `notification_log` 查到 |
 | 脏数据 | `9001/100/测试内容/占位模板号` 全部 `enabled=0` 且有清单 |
+| 基线继承 | 租户无覆盖行时回落到 `tenant_id=0` 基线；覆盖行缺失字段由基线补齐，不报错 |
 | 回归 | 设备离线、恢复、工单派单、点检任务端到端各一次；PC 端模板页保存校验通过 |
 
 ---
 
-## 9. 风险与待确认
+## 9. 已定口径与风险
 
-1. **阿里云模板需运营申请**：工单派单、库存预警、手动通知目前没有独立模板号，迁移后会短暂停发短信。这是“发错文案”与“暂时不发”的取舍，建议按此执行。
-2. **微信字段长度限制**：`thing` 20 字、`phrase` 5 字，点检计划名/工单描述可能被截断，需在模板页提示。
-3. **唯一键调整**：`uk_template_scene_channel` 对 `channel_id=NULL` 不生效（MySQL 允许多个 NULL），NULL 行由脚本统一停用。
-4. **登录验证码改造涉及登录主链路**：需保留 `MockSmsCodeSender`（dev/test）与真实发送的 profile 隔离。
-5. **自动派单补通知**：属于覆盖缺口修复，建议随 P1 一并做，避免“工单生成了但维修人不知道”。
+1. **【已定】阿里云短信三类场景待回填**：工单派单、库存预警、手动通知目前无独立模板号，迁移后置 `needs_config=1, enabled=0` 停发（不发错文案优于错发）；运营在控制台申请模板后，于覆盖行回填 `providerTemplateCode`/`paramMap` 并启用，不影响其他场景。
+2. **【已定】微信点检模板 ID 待回填**：占位 `templateId` 的行停用；公众号后台申请正式模板后回填 `templateId` 启用，线上 40037 即消除。
+3. **微信字段长度限制**：`thing` 20 字、`phrase` 5 字，点检计划名/工单描述可能被截断，需在模板页提示。
+4. **唯一键调整**：`uk_template_scene_channel` 对 `channel_id=NULL` 不生效（MySQL 允许多个 NULL），NULL 行由脚本统一停用；基线行（`tenant_id=0`）除外，按基线规则保留。
+5. **登录验证码改造涉及登录主链路**：需保留 `MockSmsCodeSender`（dev/test）与真实发送的 profile 隔离。
+6. **自动派单补通知**：属于覆盖缺口修复，建议随 P1 一并做，避免“工单生成了但维修人不知道”。
 
 ---
 

@@ -9,6 +9,7 @@ import com.netsight.modules.alert.mapper.MessageSceneMapper;
 import com.netsight.modules.alert.mapper.MessageVariableMapper;
 import com.netsight.modules.alert.message.render.MessageRenderer;
 import com.netsight.modules.alert.message.render.RenderedMessage;
+import com.netsight.modules.alert.service.NotifyChannelService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ public class MessageDictionaryService {
     private final MessageVariableMapper variableMapper;
     private final MessageTemplateResolver templateResolver;
     private final MessageRendererRegistry rendererRegistry;
+    private final NotifyChannelService notifyChannelService;
     private final ObjectMapper objectMapper;
 
     /** 启用场景列表（按场景编码升序）。 */
@@ -93,10 +95,12 @@ public class MessageDictionaryService {
             request.getVars().forEach((k, v) -> ctxBuilder.put(k, v == null ? "" : String.valueOf(v)));
         }
         MessageContext ctx = ctxBuilder.build();
+        // 预览同源加载绑定通道实例的解密配置（签名/凭据），与派发链路一致传给渲染器
+        Map<String, Object> channelConfig = resolveChannelConfig(request.getChannelId(), tenantId);
         MessageRenderer renderer = rendererRegistry.resolve(template);
         RenderedMessage rendered;
         try {
-            rendered = renderer.render(ctx, template);
+            rendered = renderer.render(ctx, template, channelConfig);
         } catch (Exception e) {
             log.warn("模板预览渲染失败 scene={} channel={}: {}", sceneCode, channelType, e.getMessage());
             return fail(resp, false, "渲染失败: " + e.getMessage(), template, 0);
@@ -115,6 +119,25 @@ public class MessageDictionaryService {
         resp.put("needsConfig", 0);
         resp.put("specVersion", template.getSpecVersion() == null ? 1 : template.getSpecVersion());
         return resp;
+    }
+
+    /** 加载绑定通道实例的解密配置；无 channelId、实例不存在/禁用/跨租户时返回 null，预览按空配置渲染。 */
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> resolveChannelConfig(Long channelId, Long tenantId) {
+        if (channelId == null) {
+            return null;
+        }
+        try {
+            List<Map<String, Object>> channels = notifyChannelService.resolveChannels(List.of(channelId), tenantId);
+            if (channels.isEmpty()) {
+                return null;
+            }
+            Object cfg = channels.get(0).get("config");
+            return cfg instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
+        } catch (Exception e) {
+            log.warn("预览加载通道配置失败 channelId={}: {}", channelId, e.getMessage());
+            return null;
+        }
     }
 
     /** 填充失败响应字段；模板可能为 null。 */

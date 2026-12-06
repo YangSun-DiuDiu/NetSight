@@ -19,7 +19,7 @@ public class LegacyRenderer implements MessageRenderer {
     }
 
     @Override
-    public RenderedMessage render(MessageContext ctx, NotificationTemplate template) {
+    public RenderedMessage render(MessageContext ctx, NotificationTemplate template, Map<String, Object> channelConfig) {
         String content = SpecText.render(template.getContent(), ctx);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("legacy", true);

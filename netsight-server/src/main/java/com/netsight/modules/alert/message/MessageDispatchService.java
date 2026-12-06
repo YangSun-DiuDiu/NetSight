@@ -261,7 +261,7 @@ public class MessageDispatchService {
         MessageRenderer renderer = rendererRegistry.resolve(template);
         RenderedMessage rendered;
         try {
-            rendered = renderer.render(ctx, template);
+            rendered = renderer.render(ctx, template, config);
         } catch (MessageRenderException e) {
             NotificationLog fail = baseLog(ctx, channelType, channelId);
             fail.setSuccess(0);

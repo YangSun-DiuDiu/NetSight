@@ -23,7 +23,7 @@ public class WechatMessageRenderer implements MessageRenderer {
     }
 
     @Override
-    public RenderedMessage render(MessageContext ctx, NotificationTemplate template) {
+    public RenderedMessage render(MessageContext ctx, NotificationTemplate template, Map<String, Object> channelConfig) {
         JSONObject spec = SpecText.parseObject(template.getRenderSpecJson());
 
         String templateId = spec.getStr("templateId");

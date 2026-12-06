@@ -11,24 +11,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@link AliyunSmsChannelSender} 派发路径判别测试：
- * <ul>
- *     <li>统一模型 payload（含 templateCode）：模板号/签名/参数直接取 payload，不再读 config.templateVarNames，
- *         签名缺失时回落通道实例 config.signName；</li>
- *     <li>payload 为空（旧派发链路）：模板号/签名取通道实例配置，变量仍按 templateVarNames + 小驼峰→下划线推导。</li>
- * </ul>
- * 不启动 Spring，不触达阿里云 SDK 与网络，仅断言解析后的下发三要素。
+ * {@link AliyunSmsChannelSender} 下发三要素解析测试：
+ * 模板号/签名/参数全部取自统一渲染产物 payload；签名缺失回落通道实例 config.signName，
+ * 模板号缺失回落 config.templateCode。不启动 Spring，不触达 SDK 与网络。
  */
 class AliyunSmsChannelSenderTest {
 
     private final AliyunSmsChannelSender sender = new AliyunSmsChannelSender();
 
     @Test
-    void unifiedPayloadUsesPayloadTemplateCodeSignAndParamMap() {
+    void payloadTemplateCodeSignAndParamMapTakePrecedence() {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("templateCode", "SMS_512231197");
         payload.put("paramMap", Map.of("code", "123456"));
-        // 故意不配置 signName / templateCode / templateVarNames，断言新路径不依赖旧字段
+        // 故意不配置 signName / templateCode，断言新路径不依赖旧字段
         Map<String, Object> cfg = new HashMap<>();
         cfg.put("accessKeyId", "ak");
         cfg.put("accessKeySecret", "sk");
@@ -51,24 +47,16 @@ class AliyunSmsChannelSenderTest {
     }
 
     @Test
-    void legacyPayloadFallsBackToConfigTemplateAndSystemKeyMapping() {
-        Map<String, Object> cfg = new HashMap<>();
-        cfg.put("accessKeyId", "ak");
-        cfg.put("accessKeySecret", "sk");
-        cfg.put("signName", "思刊");
-        cfg.put("templateCode", "SMS_OLD");
-        cfg.put("templateVarNames", "deviceName");
-        // 旧链路：系统变量为下划线，小驼峰变量名经 toSystemKey 映射取值
+    void missingTemplateCodeAndSignFallBackToChannelConfig() {
         SendRequest req = SendRequest.builder()
-                .contentVars(Map.of("device_name", "核心交换机-1F"))
-                .channelConfig(cfg)
+                .channelConfig(Map.of("templateCode", "SMS_OLD", "signName", "思刊"))
+                .contentVars(Map.of())
                 .receiverList(List.of("13800138000"))
                 .build();
 
-        AliyunSmsChannelSender.ResolvedSms resolved = sender.resolveSms(req, cfg);
+        AliyunSmsChannelSender.ResolvedSms resolved = sender.resolveSms(req, req.getChannelConfig());
 
         assertEquals("SMS_OLD", resolved.templateCode());
         assertEquals("思刊", resolved.signName());
-        assertTrue(resolved.templateParam().contains("\"deviceName\":\"核心交换机-1F\""));
     }
 }

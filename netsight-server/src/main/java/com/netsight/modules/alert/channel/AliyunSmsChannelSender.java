@@ -16,9 +16,8 @@ import java.util.Map;
  * regionId(默认cn-hangzhou)}
  * 接收人：request.receiverList（手机号，逗号分隔）
  *
- * <p>统一模型路径：payload 携带非空 templateCode 时，模板号/签名/参数直接取渲染产物 payload，
- * paramMap 已是「供应商变量名 → 值」映射，不再做小驼峰→下划线推导；签名缺失时回落通道实例 config.signName。
- * payload 为空或携带 legacy 标记时回落旧派发链路（templateVarNames + toSystemKey）。
+ * <p>统一模型路径：模板号/签名/参数全部取自渲染产物 payload，paramMap 已是「供应商变量名 → 值」映射，
+ * 不再做小驼峰→下划线推导；签名缺失时回落通道实例 config.signName，模板号缺失时回落 config.templateCode。
  */
 @Slf4j
 @Component
@@ -87,31 +86,22 @@ public class AliyunSmsChannelSender implements NotificationChannelSender {
 
     /**
      * 解析短信下发三要素（模板号、签名、模板参数 JSON）。
-     * 统一模型 payload 命中时直接取 payload；否则回落旧派发链路。
      * 包级可见，仅供单元测试断言下发三要素。
      */
     ResolvedSms resolveSms(SendRequest request, Map<String, Object> cfg) {
-        if (isUnifiedPayload(request.getPayload())) {
-            Map<String, Object> p = request.getPayload();
-            String tpl = text(p.get("templateCode"));
-            String sign = text(p.get("signName"));
-            // 签名缺失时回落通道实例 config.signName
-            if (!StringUtils.hasText(sign)) {
-                sign = text(cfg.get("signName"));
-            }
-            Map<?, ?> paramMap = p.get("paramMap") instanceof Map<?, ?> m ? m : Map.of();
-            return new ResolvedSms(tpl, sign, buildParamJson(paramMap));
+        Map<String, Object> p = request.getPayload();
+        String tpl = p != null ? text(p.get("templateCode")) : null;
+        // 模板号过渡回落通道实例 config.templateCode
+        if (!StringUtils.hasText(tpl)) {
+            tpl = text(cfg.get("templateCode"));
         }
-        // 仅旧派发链路使用：模板号/签名取实例配置，变量按 templateVarNames + 小驼峰→下划线推导
-        return new ResolvedSms(
-                text(cfg.get("templateCode")),
-                text(cfg.get("signName")),
-                buildTemplateParamLegacy(request));
-    }
-
-    /** 统一模型判别：payload 含非空供应商模板号 templateCode 即走新路径；空/legacy 标记回落旧逻辑。 */
-    private boolean isUnifiedPayload(Map<String, Object> payload) {
-        return payload != null && StringUtils.hasText(text(payload.get("templateCode")));
+        String sign = p != null ? text(p.get("signName")) : null;
+        // 签名缺失时回落通道实例 config.signName
+        if (!StringUtils.hasText(sign)) {
+            sign = text(cfg.get("signName"));
+        }
+        Map<?, ?> paramMap = p != null && p.get("paramMap") instanceof Map<?, ?> m ? m : Map.of();
+        return new ResolvedSms(tpl, sign, buildParamJson(paramMap));
     }
 
     /** 统一模型 paramMap（供应商变量名 → 值）直接序列化为阿里云模板参数 JSON，不再做命名推导。 */
@@ -130,66 +120,6 @@ public class AliyunSmsChannelSender implements NotificationChannelSender {
         }
         sb.append("}");
         return sb.toString();
-    }
-
-    /**
-     * 构造阿里云短信模板参数（JSON）——仅旧派发链路使用。
-     * 规则：实例配置 config.templateVarNames 指定该阿里云模板需要哪些变量（逗号分隔，小驼峰，如
-     * "deviceName,deviceIp,time"）；未配置时默认 "code"（兼容验证码模板）。变量名自动映射到系统变量
-     * （deviceName→device_name 等），从 contentVars 取值。
-     * 阿里云模板变量一般为小驼峰（${deviceName}），系统变量为下划线（device_name）。
-     */
-    private String buildTemplateParamLegacy(SendRequest request) {
-        Map<String, Object> cfg = request.getChannelConfig();// 获取ChannelConfig的内容
-        Map<String, Object> vars = request.getContentVars();// 获取ContentVars的内容，下划线变量名
-        // 默认 code（验证码模板）；通知模板在实例配置里配 templateVarNames
-        String varNames = (cfg != null && cfg.get("templateVarNames") != null)
-                ? String.valueOf(cfg.get("templateVarNames"))
-                : "code";
-        String[] names = varNames.split(",");
-        StringBuilder sb = new StringBuilder("{");
-        for (String name : names) {
-            String varName = name.trim();// 移除字符串首尾两端的 ASCII 空白字符，中间空白保留
-            if (varName.isEmpty())
-                continue;
-            /* 阿里云小驼峰变量名 → 系统下划线变量名（仅旧派发链路使用） */
-            String sysKey = toSystemKey(varName);
-            /**
-             * 如果ContentVars的内容不为空，并且在map中存在通过模板变量转换过来的变量名为key的数据
-             * 取不到/map为空时，默认返回空字符串，""
-             */
-            Object val = (vars != null && vars.get(sysKey) != null) ? vars.get(sysKey) : "";
-            sb.append("\"").append(varName).append("\":\"").append(String.valueOf(val).replace("\"", "'"))
-                    .append("\",");
-        }
-        if (sb.length() > 1)
-            sb.setLength(sb.length() - 1);
-        sb.append("}");
-        return sb.toString();
-    }
-
-    /** 阿里云小驼峰变量名 → 系统下划线变量名（仅旧派发链路使用）。 */
-    private String toSystemKey(String varName) {
-        switch (varName) {
-            case "code":
-                return "code";
-            case "deviceName":
-                return "device_name";
-            case "deviceIp":
-                return "device_ip";
-            case "deviceType":
-                return "device_type";
-            case "time":
-                return "time";
-            case "location":
-                return "location";
-            case "tenantName":
-                return "tenant_name";
-            case "severity":
-                return "severity";
-            default:
-                return varName;
-        }
     }
 
     @Override

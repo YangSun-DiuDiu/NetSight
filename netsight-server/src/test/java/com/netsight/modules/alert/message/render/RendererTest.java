@@ -24,43 +24,75 @@ class RendererTest {
     // ---------- 短信 ----------
 
     @Test
-    void smsRendererBuildsProviderParamMap() {
-        String spec = "{\"providerTemplateCode\":\"SMS_512061244\",\"signName\":\"思刊\","
-                + "\"paramMap\":{\"deviceName\":\"device_name\",\"deviceIp\":\"device_ip\",\"time\":\"time\"}}";
+    void smsRendererBuildsProviderParamMapFromRegistryEntry() {
         MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
                 .put("device_name", "核心交换机-1F")
                 .put("device_ip", "192.168.1.1")
                 .put("time", "2026-12-05 10:00")
                 .build();
+        Map<String, Object> cfg = Map.of("templateCode", "SMS_512061244", "signName", "思刊");
 
-        RenderedMessage msg = new SmsMessageRenderer().render(ctx, template("sms", "设备 {{device_name}} 离线", spec));
+        RenderedMessage msg = new SmsMessageRenderer()
+                .render(ctx, template("sms", "设备 {{device_name}} 离线", "{}"), cfg);
 
         assertEquals("SMS_512061244", msg.getProviderTemplateCode());
         @SuppressWarnings("unchecked")
         Map<String, Object> param = (Map<String, Object>) msg.getPayload().get("paramMap");
         assertEquals("核心交换机-1F", param.get("deviceName"));
         assertEquals("192.168.1.1", param.get("deviceIp"));
+        assertEquals("2026-12-05 10:00", param.get("time"));
+        // 可选变量 location/tenant_name 为空，不进 payload
+        assertTrue(!param.containsKey("location") && !param.containsKey("tenantName"));
         assertTrue(msg.getMissingVars().isEmpty());
     }
 
     @Test
-    void smsRendererFailsWhenVarMissing() {
-        String spec = "{\"providerTemplateCode\":\"SMS_X\",\"paramMap\":{\"deviceName\":\"device_name\"}}";
+    void smsRendererUsesRegistryFixedCodeForAuthScene() {
+        MessageContext ctx = MessageContext.builder("tpl_login_code", 1L, "DEV1")
+                .put("code", "123456")
+                .build();
+        Map<String, Object> cfg = Map.of("signName", "思刊");
+
+        RenderedMessage msg = new SmsMessageRenderer()
+                .render(ctx, template("sms", "验证码 {{code}}", "{}"), cfg);
+
+        assertEquals("SMS_512231197", msg.getProviderTemplateCode());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> param = (Map<String, Object>) msg.getPayload().get("paramMap");
+        assertEquals("123456", param.get("code"));
+    }
+
+    @Test
+    void smsRendererFailsWhenRequiredVarMissing() {
         MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1").build();
+        Map<String, Object> cfg = Map.of("templateCode", "SMS_X", "signName", "思刊");
 
         MessageRenderException ex = assertThrows(MessageRenderException.class,
-                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", spec)));
+                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
         assertTrue(ex.getMessage().contains("device_name"));
     }
 
     @Test
     void smsRendererFailsWhenTemplateCodeMissing() {
-        String spec = "{\"paramMap\":{\"deviceName\":\"device_name\"}}";
         MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
                 .put("device_name", "交换机").build();
+        Map<String, Object> cfg = Map.of("signName", "思刊");
 
         assertThrows(MessageRenderException.class,
-                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", spec)));
+                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
+    }
+
+    @Test
+    void smsRendererFailsWhenSignNameMissing() {
+        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+                .put("device_name", "交换机")
+                .put("device_ip", "192.168.1.1")
+                .put("time", "2026-12-05 10:00")
+                .build();
+        Map<String, Object> cfg = Map.of("templateCode", "SMS_X");
+
+        assertThrows(MessageRenderException.class,
+                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
     }
 
     // ---------- 微信 ----------

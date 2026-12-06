@@ -151,7 +151,7 @@ class MessageDispatchServiceTest {
             }
 
             @Override
-            public RenderedMessage render(MessageContext c, NotificationTemplate t) {
+            public RenderedMessage render(MessageContext c, NotificationTemplate t, Map<String, Object> channelConfig) {
                 throw new MessageRenderException("渲染异常: 缺少必填字段");
             }
         };
@@ -238,7 +238,9 @@ class MessageDispatchServiceTest {
                 SendResult.builder().success(true).costTime(2L).build());
 
         MessageContext c = MessageContext.builder(SCENE, TENANT_ID, "biz-a3")
-                .put("device_name", "核心交换机-1F").build();
+                .put("device_name", "核心交换机-1F")
+                .put("device_ip", "192.168.1.1")
+                .put("time", "2026-12-05 10:00").build();
         service.dispatch(c, contacts(), List.of(100L));
 
         ArgumentCaptor<SendRequest> captor = ArgumentCaptor.forClass(SendRequest.class);
@@ -383,6 +385,8 @@ class MessageDispatchServiceTest {
                 .title("设备告警")
                 .jumpUrl("/m/events/DEV1")
                 .put("device_name", "核心交换机-1F")
+                .put("device_ip", "192.168.1.1")
+                .put("time", "2026-12-05 10:00")
                 .build();
     }
 
@@ -399,6 +403,8 @@ class MessageDispatchServiceTest {
     private Map<String, Object> channel(Long channelId, String channelType) {
         Map<String, Object> config = new HashMap<>();
         config.put("appId", "wxapp1");
+        config.put("signName", "思刊");
+        config.put("templateCode", "SMS_512061244");
         Map<String, Object> ch = new HashMap<>();
         ch.put("channelId", channelId);
         ch.put("channelType", channelType);

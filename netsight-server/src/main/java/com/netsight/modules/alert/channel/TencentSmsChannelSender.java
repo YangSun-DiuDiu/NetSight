@@ -75,7 +75,17 @@ public class TencentSmsChannelSender implements NotificationChannelSender {
         }
     }
 
+    /**
+     * 模板参数：优先取统一 payload.paramMap（注册表条目声明的有序占位符），按声明顺序入数组；
+     * payload 缺失时防御性回落 contentVars 值（旧链路残留）。
+     */
     private String[] buildParamArray(SendRequest request) {
+        Map<String, Object> payload = request.getPayload();
+        if (payload != null && payload.get("paramMap") instanceof Map<?, ?> paramMap && !paramMap.isEmpty()) {
+            return paramMap.values().stream()
+                    .map(v -> v == null ? "" : String.valueOf(v))
+                    .toArray(String[]::new);
+        }
         if (request.getContentVars() == null || request.getContentVars().isEmpty()) {
             return new String[0];
         }

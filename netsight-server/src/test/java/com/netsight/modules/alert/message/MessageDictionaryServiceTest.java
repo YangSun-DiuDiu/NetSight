@@ -9,6 +9,7 @@ import com.netsight.modules.alert.message.render.MessageRenderException;
 import com.netsight.modules.alert.message.render.MessageRenderer;
 import com.netsight.modules.alert.message.render.RenderedMessage;
 import com.netsight.modules.alert.message.render.SmsMessageRenderer;
+import com.netsight.modules.alert.service.NotifyChannelService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -41,6 +43,7 @@ class MessageDictionaryServiceTest {
     @Mock private MessageVariableMapper variableMapper;
     @Mock private MessageTemplateResolver templateResolver;
     @Mock private MessageRendererRegistry rendererRegistry;
+    @Mock private NotifyChannelService notifyChannelService;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private MessageDictionaryService service;
@@ -48,7 +51,7 @@ class MessageDictionaryServiceTest {
     @BeforeEach
     void setUp() {
         service = new MessageDictionaryService(sceneMapper, variableMapper, templateResolver,
-                rendererRegistry, objectMapper);
+                rendererRegistry, notifyChannelService, objectMapper);
     }
 
     @Test
@@ -80,11 +83,18 @@ class MessageDictionaryServiceTest {
         NotificationTemplate t = smsTemplate();
         when(templateResolver.resolve(any(), any(), any(), any())).thenReturn(t);
         when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
+        Map<String, Object> cfg = new HashMap<>();
+        cfg.put("signName", "思刊");
+        cfg.put("templateCode", "SMS_512061244");
+        when(notifyChannelService.resolveChannels(List.of(100L), 1L))
+                .thenReturn(List.of(Map.of("config", cfg)));
 
         MessagePreviewRequest req = new MessagePreviewRequest();
         req.setSceneCode(SCENE);
         req.setChannelType("sms");
-        req.setVars(Map.of("device_name", "核心交换机-1F"));
+        req.setChannelId(100L);
+        req.setVars(Map.of("device_name", "核心交换机-1F", "device_ip", "192.168.1.1",
+                "time", "2026-12-05 10:00"));
 
         Map<String, Object> resp = service.preview(req);
 
@@ -136,7 +146,7 @@ class MessageDictionaryServiceTest {
             }
 
             @Override
-            public RenderedMessage render(MessageContext c, NotificationTemplate template) {
+            public RenderedMessage render(MessageContext c, NotificationTemplate template, Map<String, Object> channelConfig) {
                 throw new MessageRenderException("缺失必填字段");
             }
         };

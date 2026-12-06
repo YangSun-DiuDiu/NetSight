@@ -10,6 +10,8 @@ import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.alert.channel.ChannelRegistry;
 import com.netsight.modules.alert.channel.NotificationChannelSender;
+import com.netsight.modules.alert.channel.SendRequest;
+import com.netsight.modules.alert.channel.SendResult;
 import com.netsight.modules.alert.entity.NotifyChannel;
 import com.netsight.modules.alert.mapper.NotifyChannelMapper;
 import com.netsight.common.util.TokenCrypto;
@@ -210,6 +212,82 @@ public class NotifyChannelService {
     public void delete(Long id) {
         NotifyChannel c = getById(id);
         channelMapper.deleteById(c.getId());
+    }
+
+    /**
+     * 仅切换渠道启用状态（不触碰 configJson，避免列表回写覆盖已加密密钥）。
+     */
+    public void changeStatus(Long id, Integer enabled) {
+        NotifyChannel exist = getById(id);
+        NotifyChannel update = new NotifyChannel();
+        update.setId(exist.getId());
+        update.setEnabled(enabled != null && enabled == 1 ? 1 : 0);
+        channelMapper.updateById(update);
+    }
+
+    /**
+     * 单渠道连通性测试：解析实例 → 取适配器 → 组装一条测试消息直发一次（不重试、不落通知日志）。
+     * 返回 success / errorMsg / costTime / thirdPartyMsgId，供前端弹窗或提示展示。
+     */
+    public Map<String, Object> testChannel(Long id) {
+        NotifyChannel c = getById(id);
+        NotificationChannelSender sender;
+        try {
+            sender = channelRegistry.get(c.getChannelType());
+        } catch (Exception e) {
+            Map<String, Object> miss = new HashMap<>();
+            miss.put("success", false);
+            miss.put("errorMsg", "通道未注册: " + c.getChannelType());
+            miss.put("costTime", 0L);
+            return miss;
+        }
+        Map<String, Object> cfg = parseConfig(c.getConfigJson());
+        decryptConfig(cfg);
+
+        List<String> receivers = resolveTestReceivers(c.getChannelType(), cfg);
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("title", "NetSight 渠道连通性测试");
+        payload.put("content", "这是一条 NetSight 渠道连通性测试消息，收到即表示该通道可用。");
+        payload.put("format", "html");
+
+        SendRequest request = SendRequest.builder()
+                .receiverList(receivers)
+                .content("NetSight 渠道连通性测试")
+                .channelId(c.getId())
+                .bizId("channel-test-" + c.getId())
+                .tenantId(c.getTenantId())
+                .channelConfig(cfg)
+                .payload(payload)
+                .build();
+
+        SendResult result = sender.send(request);
+        Map<String, Object> out = new HashMap<>();
+        out.put("success", result.isSuccess());
+        out.put("errorMsg", result.getErrorMsg());
+        out.put("costTime", result.getCostTime());
+        out.put("thirdPartyMsgId", result.getThirdPartyMsgId());
+        return out;
+    }
+
+    /**
+     * 测试消息默认接收人：仅取渠道配置中显式登记的地址（邮件 to / 企业微信应用 toUser），
+     * 其余类型（群机器人、Webhook、PushPlus 等）不依赖接收人；微信公众号无联系人上下文，留空由适配器按返回结果说明。
+     */
+    private List<String> resolveTestReceivers(String channelType, Map<String, Object> cfg) {
+        List<String> receivers = new ArrayList<>();
+        Object v = null;
+        if ("email".equals(channelType)) {
+            v = cfg.get("to");
+        } else if ("wechat_app".equals(channelType)) {
+            v = cfg.get("toUser");
+        }
+        if (v != null && !String.valueOf(v).isBlank()) {
+            for (String s : String.valueOf(v).split(",")) {
+                String t = s.trim();
+                if (!t.isBlank()) receivers.add(t);
+            }
+        }
+        return receivers;
     }
 
     /**

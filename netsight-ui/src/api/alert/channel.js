@@ -30,6 +30,16 @@ export function updateChannel(data) {
   return request({ url: '/alert/channel', method: 'put', data })
 }
 
+// 仅切换启用状态（不回写渠道参数）
+export function changeChannelStatus(id, enabled) {
+  return request({ url: '/alert/channel/' + id + '/status', method: 'put', data: { enabled } })
+}
+
+// 单渠道连通性测试，返回 { success, errorMsg, costTime, thirdPartyMsgId }
+export function testChannel(id) {
+  return request({ url: '/alert/channel/' + id + '/test', method: 'post' }).then(res => res.data)
+}
+
 // 删除
 export function delChannel(id) {
   return request({ url: '/alert/channel/' + id, method: 'delete' })

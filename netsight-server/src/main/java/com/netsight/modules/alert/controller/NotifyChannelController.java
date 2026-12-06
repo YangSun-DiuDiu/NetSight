@@ -70,6 +70,26 @@ public class NotifyChannelController {
         return R.ok();
     }
 
+    /** 仅切换启用状态（不回写渠道参数，避免覆盖已加密密钥） */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:edit')")
+    @PutMapping("/{id}/status")
+    @Log(module = "通知渠道", action = "切换渠道启用状态")
+    public R<Void> changeStatus(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("enabled");
+        Integer enabled = raw == null ? null
+                : (raw instanceof Number n ? n.intValue() : Integer.valueOf(String.valueOf(raw)));
+        channelService.changeStatus(id, enabled);
+        return R.ok();
+    }
+
+    /** 单渠道连通性测试：直发一条测试消息，返回成功/失败与耗时 */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:edit')")
+    @PostMapping("/{id}/test")
+    @Log(module = "通知渠道", action = "渠道连通性测试")
+    public R<Map<String, Object>> test(@PathVariable Long id) {
+        return R.ok(channelService.testChannel(id));
+    }
+
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:remove')")
     @DeleteMapping("/{id}")
     @Log(module = "通知渠道", action = "删除渠道")

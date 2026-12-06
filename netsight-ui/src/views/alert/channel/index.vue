@@ -4,7 +4,9 @@
     <el-form :model="queryParams" ref="queryForm" :inline="true" v-show="showSearch" class="ch-search">
       <el-form-item label="渠道类型" prop="channelType">
         <el-select v-model="queryParams.channelType" placeholder="全部类型" clearable size="small" style="width: 180px">
-          <el-option v-for="m in channelMeta" :key="m.type" :label="m.name" :value="m.type" />
+          <el-option-group v-for="g in typeGroups" :key="g.label" :label="g.label">
+            <el-option v-for="t in g.types" :key="t" :label="metaName(t)" :value="t" />
+          </el-option-group>
         </el-select>
       </el-form-item>
       <el-form-item label="实例名称" prop="channelName">
@@ -15,6 +17,46 @@
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
       </el-form-item>
     </el-form>
+
+    <!-- 统计卡片 -->
+    <el-row :gutter="16" class="stat-row">
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <div class="stat-icon" style="background:#E8F8F2;color:#10B981"><i class="el-icon-circle-check" /></div>
+          <div class="stat-info">
+            <div class="stat-num">{{ stats.healthy }}</div>
+            <div class="stat-label">正常</div>
+          </div>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <div class="stat-icon" style="background:#FEE2E2;color:#EF4444"><i class="el-icon-warning-outline" /></div>
+          <div class="stat-info">
+            <div class="stat-num">{{ stats.down }}</div>
+            <div class="stat-label">异常</div>
+          </div>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <div class="stat-icon" style="background:#F2F4F8;color:#6B7688"><i class="el-icon-question" /></div>
+          <div class="stat-info">
+            <div class="stat-num">{{ stats.unknown }}</div>
+            <div class="stat-label">未检测</div>
+          </div>
+        </div>
+      </el-col>
+      <el-col :xs="12" :sm="6">
+        <div class="stat-card">
+          <div class="stat-icon" style="background:#FDF3E7;color:#F59E0B"><i class="el-icon-turn-off" /></div>
+          <div class="stat-info">
+            <div class="stat-num">{{ stats.disabled }}</div>
+            <div class="stat-label">停用</div>
+          </div>
+        </div>
+      </el-col>
+    </el-row>
 
     <!-- 操作按钮区 -->
     <el-row :gutter="10" class="mb8">
@@ -27,7 +69,10 @@
     <el-table border v-loading="loading" :data="list" class="ch-table">
       <el-table-column label="实例名称" min-width="200" align="left">
         <template slot-scope="scope">
-          <div class="ch-name">{{ scope.row.channelName }}</div>
+          <div class="ch-name">
+            <span>{{ scope.row.channelName }}</span>
+            <span v-if="missingRequired(scope.row).length" class="incomplete-tag">待补全</span>
+          </div>
           <div class="ch-meta">{{ scope.row.remark || '未填写备注' }}</div>
         </template>
       </el-table-column>
@@ -42,7 +87,7 @@
       </el-table-column>
       <el-table-column label="参数" width="105" align="center">
         <template slot-scope="scope">
-          <span class="param-chip">{{ configCount(scope.row) }}</span>
+          <span class="param-chip" :class="{ 'param-chip--warn': missingRequired(scope.row).length }">{{ configCount(scope.row) }}</span>
         </template>
       </el-table-column>
       <el-table-column label="健康状态" width="110" align="center">
@@ -60,11 +105,12 @@
       </el-table-column>
       <el-table-column label="启用" width="90" align="center">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="scope.row.enabled === 1 ? 'success' : 'info'">{{ scope.row.enabled === 1 ? '启用' : '停用' }}</el-tag>
+          <el-switch v-model="scope.row.enabled" :active-value="1" :inactive-value="0" @change="handleStatusChange(scope.row)" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" width="120" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" width="160" class-name="small-padding fixed-width">
         <template slot-scope="scope">
+          <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" class="op-test" :loading="scope.row.testing" @click="handleTest(scope.row)">测试</el-button>
           <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" class="op-edit" @click="handleUpdate(scope.row)">修改</el-button>
           <el-button v-hasPermi="['alert:channel:remove']" type="text" size="mini" class="op-del" @click="handleDelete(scope.row)">删除</el-button>
         </template>
@@ -89,7 +135,9 @@
             <el-col :span="12">
               <el-form-item label="渠道类型" prop="channelType">
                 <el-select v-model="form.channelType" placeholder="请选择渠道类型" style="width: 100%" :disabled="!!form.id" @change="onTypeChange">
-                  <el-option v-for="m in channelMeta" :key="m.type" :label="m.name + '（' + m.type + '）'" :value="m.type" />
+                  <el-option-group v-for="g in typeGroups" :key="g.label" :label="g.label">
+                    <el-option v-for="t in g.types" :key="t" :label="metaName(t) + '（' + t + '）'" :value="t" />
+                  </el-option-group>
                 </el-select>
                 <div class="field-tip">决定下方参数表单，创建后不可修改</div>
               </el-form-item>
@@ -120,7 +168,10 @@
                     <span v-if="isRequired(f)" class="req-mark">*</span>
                   </template>
                   <el-input v-if="f.type === 'text' || f.type === 'number'" v-model="formConfig[f.key]" :type="f.type === 'number' ? 'number' : 'text'" :placeholder="'请输入' + f.label" />
-                  <el-input v-else-if="f.type === 'password'" v-model="formConfig[f.key]" type="password" show-password :placeholder="'请输入' + f.label" />
+                  <div v-else-if="f.type === 'password'" class="secret-field">
+                    <el-input v-model="formConfig[f.key]" type="password" show-password :placeholder="'请输入' + f.label" />
+                    <span class="secret-tag" :class="secretConfigured(f) ? 'st-on' : 'st-off'">{{ secretConfigured(f) ? '已配置' : '未配置' }}</span>
+                  </div>
                   <el-input v-else-if="f.type === 'textarea'" v-model="formConfig[f.key]" type="textarea" :rows="3" :placeholder="'请输入' + f.label" />
                   <el-switch v-else-if="f.type === 'switch'" v-model="formConfig[f.key]" />
                   <el-select v-else-if="f.type && f.type.indexOf('select:') === 0" v-model="formConfig[f.key]" :placeholder="'请选择' + f.label" style="width: 100%">
@@ -162,7 +213,7 @@
 </template>
 
 <script>
-import { listChannel, getChannel, addChannel, updateChannel, delChannel, getChannelMeta } from '@/api/alert/channel'
+import { listChannel, channelOptions, getChannel, addChannel, updateChannel, delChannel, getChannelMeta, changeChannelStatus, testChannel } from '@/api/alert/channel'
 
 export default {
   name: 'AlertChannel',
@@ -174,6 +225,15 @@ export default {
       list: [],
       total: 0,
       channelMeta: [],
+      stats: { healthy: 0, down: 0, unknown: 0, disabled: 0 },
+      // 渠道类型分组（与 CHANNEL_META 类型一一对应）
+      typeGroups: [
+        { label: '短信通知', types: ['aliyun_sms', 'tencent_sms'] },
+        { label: '微信', types: ['wechat', 'wechat_app', 'wechat_work'] },
+        { label: '群机器人 / 推送', types: ['dingtalk', 'feishu', 'serverchan', 'pushplus'] },
+        { label: '邮件', types: ['email'] },
+        { label: '通用 Webhook', types: ['webhook'] }
+      ],
       queryParams: { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined },
       open: false,
       showConfigJson: false,
@@ -204,6 +264,7 @@ export default {
   created() {
     this.loadMeta()
     this.getList()
+    this.refreshStats()
   },
   methods: {
     loadMeta() {
@@ -215,7 +276,25 @@ export default {
         this.list = data.rows || []
         this.total = data.total || 0
         this.loading = false
+        this.refreshStats()
       }).catch(() => { this.loading = false })
+    },
+    /* 统计卡基于全量选项聚合，避免分页口径不全 */
+    refreshStats() {
+      channelOptions().then(rows => {
+        const s = { healthy: 0, down: 0, unknown: 0, disabled: 0 }
+        ;(rows || []).forEach(r => {
+          if (r.enabled === 0) { s.disabled++; return }
+          if (r.healthStatus === 'healthy') s.healthy++
+          else if (r.healthStatus === 'down') s.down++
+          else s.unknown++
+        })
+        this.stats = s
+      }).catch(() => {})
+    },
+    metaName(t) {
+      const m = this.channelMeta.find(x => x.type === t)
+      return m ? m.name : t
     },
     channelTypeName(t) {
       const m = this.channelMeta.find(x => x.type === t)
@@ -241,14 +320,31 @@ export default {
     isRequired(f) {
       return f && (f.required === true || f.required === 'true')
     },
+    isEmptyVal(v) {
+      return v === null || v === undefined || String(v).trim() === ''
+    },
+    rowConfig(row) {
+      try { return JSON.parse(row.configJson || '{}') } catch (e) { return {} }
+    },
+    /* 必填项中尚未填写的字段（用于「待补全」标记与参数 chip 告警态） */
+    missingRequired(row) {
+      const m = this.channelMeta.find(x => x.type === row.channelType)
+      if (!m || !m.fields) return []
+      const cfg = this.rowConfig(row)
+      return m.fields.filter(f => this.isRequired(f) && this.isEmptyVal(cfg[f.key]))
+    },
+    /* 密钥类字段是否已配置：编辑回显时值为掩码占位（含 ****），非空即视为已配置 */
+    secretConfigured(f) {
+      return f.type === 'password' && !this.isEmptyVal(this.formConfig[f.key])
+    },
     /* 已配置参数项 / 该类型参数总数：列表返回值中密钥已掩码，但键仍可统计 */
     configCount(row) {
       const m = this.channelMeta.find(x => x.type === row.channelType)
       const total = m && m.fields ? m.fields.length : 0
       let filled = 0
       try {
-        const cfg = JSON.parse(row.configJson || '{}')
-        filled = Object.keys(cfg).filter(k => cfg[k] !== '' && cfg[k] !== null && cfg[k] !== undefined).length
+        const cfg = this.rowConfig(row)
+        filled = Object.keys(cfg).filter(k => !this.isEmptyVal(cfg[k])).length
       } catch (e) {
         filled = 0
       }
@@ -296,6 +392,29 @@ export default {
         }).finally(() => { this.submitLoading = false })
       })
     },
+    handleStatusChange(row) {
+      changeChannelStatus(row.id, row.enabled).then(() => {
+        this.$message.success(row.enabled === 1 ? '已启用' : '已停用')
+        this.refreshStats()
+      }).catch(() => {
+        // 回滚开关态
+        row.enabled = row.enabled === 1 ? 0 : 1
+      })
+    },
+    handleTest(row) {
+      this.$set(row, 'testing', true)
+      testChannel(row.id).then(data => {
+        if (data && data.success) {
+          const cost = data.costTime != null ? '（耗时 ' + data.costTime + 'ms）' : ''
+          this.$message.success('测试成功' + cost)
+        } else {
+          this.$message.error('测试失败：' + ((data && data.errorMsg) || '未知错误'))
+        }
+        this.getList()
+      }).catch(() => {
+        this.$message.error('测试请求失败，请稍后重试')
+      }).finally(() => { this.$set(row, 'testing', false) })
+    },
     handleDelete(row) {
       this.$confirm('确认删除渠道「' + row.channelName + '」？', '提示', { type: 'warning' }).then(() => {
         return delChannel(row.id)
@@ -323,6 +442,18 @@ export default {
   font-size: 13.5px;
   font-weight: 500;
   color: #1F2937;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.incomplete-tag {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: #F59E0B;
+  background: #FDF3E7;
+  border-radius: 4px;
+  padding: 1px 6px;
 }
 .ch-meta {
   font-size: 12px;
@@ -358,6 +489,24 @@ export default {
   border-radius: 4px;
   padding: 1px 6px;
 }
+.param-chip--warn {
+  color: #F59E0B;
+  background: #FDF3E7;
+}
+.secret-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.secret-field .el-input { flex: 1; }
+.secret-tag {
+  flex: none;
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+.st-on { color: #1AAD19; background: #E8F8F2; }
+.st-off { color: #98A1B0; background: #F2F4F8; }
 .health-cell {
   display: inline-flex;
   align-items: center;
@@ -380,6 +529,7 @@ export default {
   color: #6B7280;
 }
 .op-edit { color: #205CF5; }
+.op-test { color: #10B981; }
 .op-del { color: #F56C6C; }
 
 /* ---------- 弹窗分区 ---------- */

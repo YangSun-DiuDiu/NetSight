@@ -113,9 +113,14 @@ VALUES
   ('device', 'event_state',  'string', 0, '离线',              '事件状态', 170),
 
   -- 工单组
-  ('order', 'order_no',       'string', 1, 'WO202612050001',        '工单编号', 210),
-  ('order', 'repairer_name',  'string', 1, '陈国锋',                 '维修人',   220),
-  ('order', 'fault_desc',     'string', 0, '端口不通',               '故障描述', 230),
+  ('order', 'order_no',        'string', 1, 'WO202612050001',        '工单编号',     210),
+  ('order', 'repairer_name',   'string', 1, '陈国锋',                 '维修人',       220),
+  ('order', 'fault_desc',      'string', 0, '端口不通',               '故障描述',     230),
+  ('order', 'device_name',     'string', 1, '核心交换机-1F',          '工单设备名称', 240),
+  ('order', 'device_ip',       'string', 1, '192.168.1.1',            '工单设备IP',   250),
+  ('order', 'device_type',     'string', 0, 'switch',                 '工单设备类型', 260),
+  ('order', 'device_location', 'string', 0, '一楼弱电间',             '工单设备位置', 270),
+  ('order', 'tenant_name',     'string', 1, '青少年宫',               '租户名称',     280),
 
   -- 点检组
   ('inspection', 'plan_name',     'string', 1, '监控系统周巡检',      '计划名称', 310),
@@ -125,11 +130,14 @@ VALUES
   ('inspection', 'plan_date',     'string', 1, '2026-12-05',           '计划日期', 350),
 
   -- 库存组
-  ('stock', 'part_name',  'string', 1, 'POE交换机',   '备件名称', 410),
-  ('stock', 'part_no',    'string', 0, 'SP-T7-003',   '备件编码', 420),
-  ('stock', 'quantity',   'int',    1, '0',           '当前库存', 430),
-  ('stock', 'unit',       'string', 0, '台',          '单位',     440),
-  ('stock', 'safe_stock', 'int',    0, '2',           '安全库存', 450),
+  ('stock', 'part_name',   'string', 1, 'POE交换机',   '备件名称',     410),
+  ('stock', 'part_no',     'string', 0, 'SP-T7-003',   '备件编码',     420),
+  ('stock', 'quantity',    'int',    1, '0',           '当前库存',     430),
+  ('stock', 'unit',        'string', 0, '台',          '单位',         440),
+  ('stock', 'safe_stock',  'int',    0, '2',           '安全库存',     450),
+  ('stock', 'location',    'string', 0, '一楼弱电间',   '备件存放位置', 460),
+  ('stock', 'tenant_name', 'string', 1, '青少年宫',     '租户名称',     470),
+  ('stock', 'part_type',   'string', 0, '交换机',      '备件类型',     480),
 
   -- 登录验证码
   ('auth', 'code',           'string', 1, '123456', '验证码',       510),

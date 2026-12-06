@@ -81,6 +81,41 @@
 > `开发规范.md`
 >
 
+## 前端业务页面统一视觉规范（消息模板 / 渠道管理为基准 · 新增页面必须遵守）
+
+> **2026-12-06 确立**。权威实现：`netsight-ui/src/views/alert/template/index.vue`（列表 + 分区弹窗 + 变量面板）、`netsight-ui/src/views/alert/channel/index.vue`（列表 + 动态参数分区弹窗）。**后续新增业务模块页面（列表 / 表单 / 弹窗）一律沿用本规范，不得另起风格**；改版存量页面也以此为准。样式类名可直接从上述两个文件复制。
+
+### 一、列表页
+
+1. 结构顺序固定：搜索区（`el-form :inline`）→ 操作按钮区（`el-row :gutter="10" class="mb8"`，主按钮 `type="primary" plain size="mini"`）→ `el-table border` → `pagination`。
+2. 表头：`background:#F7F9FC; color:#6B7688; font-weight:600`；数据行上下 `padding:13px`。
+3. 单元格信息分层：
+   - 主名称 13.5px / 500 / `#1F2937`；副说明 12px / `#98A1B0`，与主名称间距 3px。
+   - 编码类文本用等宽 chip：12px `#4B5563`，背景 `#F3F5F9`，边框 `#EBEEF4`，圆角 5px，padding `3px 7px`（Consolas / SFMono）。
+   - 数量/标记 chip：11px `#205CF5`，背景 `#EDF2FF`，圆角 4px，padding `1px 6px`。
+   - 时间列：Consolas 12px `#6B7280`。
+4. 通道类型统一「6px 色点 + 名称 + `· 实例/编码`」：短信 `#205CF5`（aliyun_sms / tencent_sms / sms）、推送 `#E6A23C`（pushplus）、微信 `#1AAD19`、其他 `#8A93A3`。类名 `channel-cell / channel-dot / dot-sms|dot-push|dot-wx|dot-web`。
+5. 健康/在线类状态用 6px 色点 + 文字（正常 `#1AAD19`、异常 `#F56C6C`、未检测 `#C4CAD6`），不用大色块；启用/停用等业务状态仍用 `el-tag size="mini"`（success / info）。
+6. 操作列纯文字按钮、不带 icon：修改 `#205CF5`、删除 `#F56C6C`（`op-edit / op-del`）；顺序 详情 → 业务操作 → 修改 → 删除。
+7. 对齐：名称/描述类左对齐，状态与操作居中；单页列宽合计约 1000–1150px，弹性列用 `min-width`。
+
+### 二、弹窗（新增 / 修改）
+
+1. 宽度 880–960px，`append-to-body`，`label-position="top"`。
+2. 内容按「分区卡片」组织：`border:1px solid #EDF0F5; border-radius:10px; padding:16px 18px; margin-bottom:16px; background:#fff`。
+3. 分区标题 13px / 600 / `#344054`，前置 3px×13px `#205CF5` 圆角竖条；右侧放计数、开关等辅助信息（11.5px `#98A1B0`）。
+4. 字段说明统一 `.field-tip`（11.5px `#98A1B0`，margin-top 4px，line-height 1.5）直显在控件下方，不再靠问号 tooltip 承载说明。
+5. 该分区无数据或未选类型时用虚线空态块：`#FBFCFE` 背景 + `1px dashed #E5E9F0` + 圆角 8px + 居中 12px `#98A1B0`。
+6. 底部：左侧辅助动作（查看 JSON / 预览），右侧 `margin-left:auto` 放取消 / 保存；保存 `type="primary"`。
+7. 只读代码 / JSON 预览用深色块：`#1e1e1e` 背景、`#d4d4d4` 文字、Consolas 12px。
+
+### 三、硬约束
+
+- 不引入第三方 UI 库，不使用渐变或实色按钮阵营，除表头外不用高饱和背景。
+- 页头统计卡（如有）仍按下一节 `.stat-row / .stat-card` + `el-row/el-col`，禁止裸 div 堆叠。
+- 页面私有样式写 `<style scoped>`；只有弹层挂到 body 等 scoped 失效场景才另开非 scoped `<style>`。
+- 仅使用本规范列出的色值；需要新增语义色时，必须同步补充本节。
+
 ## 前端页头统计卡统一标准（新增页面必遵守）
 
 > 任何业务列表页顶部"统计卡片"一律使用以下模板，禁止裸 div 堆叠。已按此标准实现的页面：

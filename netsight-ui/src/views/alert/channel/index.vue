@@ -1,14 +1,14 @@
 ﻿<template>
   <div class="app-container">
     <!-- 搜索区 -->
-    <el-form :model="queryParams" ref="queryForm" :inline="true" v-show="showSearch">
+    <el-form :model="queryParams" ref="queryForm" :inline="true" v-show="showSearch" class="ch-search">
       <el-form-item label="渠道类型" prop="channelType">
         <el-select v-model="queryParams.channelType" placeholder="全部类型" clearable size="small" style="width: 180px">
           <el-option v-for="m in channelMeta" :key="m.type" :label="m.name" :value="m.type" />
         </el-select>
       </el-form-item>
       <el-form-item label="实例名称" prop="channelName">
-        <el-input v-model="queryParams.channelName" placeholder="请输入实例名称" clearable size="small" style="width: 160px" @keyup.enter.native="handleQuery" />
+        <el-input v-model="queryParams.channelName" placeholder="请输入实例名称" clearable size="small" style="width: 180px" @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
@@ -16,42 +16,57 @@
       </el-form-item>
     </el-form>
 
-    <!-- 操作按钮 -->
+    <!-- 操作按钮区 -->
     <el-row :gutter="10" class="mb8">
       <el-col :span="1.5">
         <el-button v-hasPermi="['alert:channel:add']" type="primary" plain icon="el-icon-plus" size="mini" @click="handleAdd">新增渠道</el-button>
       </el-col>
     </el-row>
 
-    <!-- 列表 -->
-    <el-table border v-loading="loading" :data="list">
-      <el-table-column label="实例名称" prop="channelName" min-width="180" show-overflow-tooltip  align="center"/>
-      <el-table-column label="渠道类型" width="150" align="center">
+    <!-- 渠道实例列表 -->
+    <el-table border v-loading="loading" :data="list" class="ch-table">
+      <el-table-column label="实例名称" min-width="200" align="left">
         <template slot-scope="scope">
-          <el-tag size="mini">{{ channelTypeName(scope.row.channelType) }}</el-tag>
+          <div class="ch-name">{{ scope.row.channelName }}</div>
+          <div class="ch-meta">{{ scope.row.remark || '未填写备注' }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="90" align="center">
+      <el-table-column label="渠道类型" width="210" align="left">
+        <template slot-scope="scope">
+          <span class="channel-cell">
+            <i class="channel-dot" :class="channelDotClass(scope.row.channelType)"></i>
+            <span class="ch-type">{{ channelTypeName(scope.row.channelType) }}</span>
+            <span class="ch-inst">· {{ scope.row.channelType }}</span>
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="参数" width="105" align="center">
+        <template slot-scope="scope">
+          <span class="param-chip">{{ configCount(scope.row) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="健康状态" width="110" align="center">
+        <template slot-scope="scope">
+          <span class="health-cell">
+            <i class="health-dot" :class="healthDotClass(scope.row.healthStatus)"></i>
+            <span>{{ healthText(scope.row.healthStatus) }}</span>
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column label="最近检查" width="165" align="center">
+        <template slot-scope="scope">
+          <span class="mono-time">{{ scope.row.lastCheckTime || '-' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="启用" width="90" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="scope.row.enabled === 1 ? 'success' : 'info'">{{ scope.row.enabled === 1 ? '启用' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="健康状态" width="100" align="center">
+      <el-table-column label="操作" align="center" width="120" class-name="small-padding fixed-width">
         <template slot-scope="scope">
-          <el-tag size="mini" :type="healthTag(scope.row.healthStatus)">{{ healthText(scope.row.healthStatus) }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="最近检查" width="150" align="center">
-        <template slot-scope="scope">
-          <span v-if="scope.row.lastCheckTime">{{ scope.row.lastCheckTime }}</span>
-          <span v-else>-</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="备注" prop="remark" min-width="160" show-overflow-tooltip  align="center"/>
-      <el-table-column label="操作" align="center" width="140" class-name="small-padding fixed-width">
-        <template slot-scope="scope">
-          <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" icon="el-icon-edit" @click="handleUpdate(scope.row)">修改</el-button>
-          <el-button v-hasPermi="['alert:channel:remove']" type="text" size="mini" icon="el-icon-delete" class="el-button--text-danger" @click="handleDelete(scope.row)" style="color:#f56c6c">删除</el-button>
+          <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" class="op-edit" @click="handleUpdate(scope.row)">修改</el-button>
+          <el-button v-hasPermi="['alert:channel:remove']" type="text" size="mini" class="op-del" @click="handleDelete(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -59,45 +74,89 @@
     <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize" @pagination="getList" />
 
     <!-- 新增/修改弹窗 -->
-    <el-dialog :title="form.id ? '修改渠道' : '新增渠道'" :visible.sync="open" width="620px" append-to-body :close-on-click-modal="false">
-      <el-form ref="form" :model="form" :rules="rules" label-width="120px">
-        <el-form-item label="渠道类型" prop="channelType">
-          <el-select v-model="form.channelType" placeholder="请选择渠道类型" :disabled="!!form.id" @change="onTypeChange">
-            <el-option v-for="m in channelMeta" :key="m.type" :label="m.name + '（' + m.type + '）'" :value="m.type" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="实例名称" prop="channelName">
-          <el-input v-model="form.channelName" placeholder="如：生产环境-PushPlus" />
-        </el-form-item>
-        <!-- 动态参数表单 -->
-        <template v-for="(f, idx) in currentFields">
-          <el-form-item :key="idx" :prop="'config_' + f.key">
-            <template slot="label">
-              {{ f.label }}
-              <el-tooltip v-if="f.hint" :content="f.hint" placement="top">
-                <i class="el-icon-question" style="margin-left:4px;color:#909399;cursor:pointer"></i>
-              </el-tooltip>
+    <el-dialog :title="form.id ? '修改渠道实例' : '新增渠道实例'" :visible.sync="open" width="880px" append-to-body :close-on-click-modal="false" custom-class="ch-dialog">
+      <el-form ref="form" :model="form" :rules="rules" label-position="top" class="ch-form">
+        <!-- 基础信息 -->
+        <div class="ch-section">
+          <div class="section-head">
+            <div class="section-title">基础信息</div>
+            <div class="section-switch">
+              <span class="switch-label">启用</span>
+              <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
+            </div>
+          </div>
+          <el-row :gutter="18">
+            <el-col :span="12">
+              <el-form-item label="渠道类型" prop="channelType">
+                <el-select v-model="form.channelType" placeholder="请选择渠道类型" style="width: 100%" :disabled="!!form.id" @change="onTypeChange">
+                  <el-option v-for="m in channelMeta" :key="m.type" :label="m.name + '（' + m.type + '）'" :value="m.type" />
+                </el-select>
+                <div class="field-tip">决定下方参数表单，创建后不可修改</div>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12">
+              <el-form-item label="实例名称" prop="channelName">
+                <el-input v-model="form.channelName" placeholder="如：生产环境-PushPlus" />
+                <div class="field-tip">同一类型可建多个实例，用于区分环境或账号</div>
+              </el-form-item>
+            </el-col>
+          </el-row>
+        </div>
+
+        <!-- 渠道参数（按类型动态生成） -->
+        <div class="ch-section">
+          <div class="section-head">
+            <div class="section-title">渠道参数</div>
+            <div v-if="currentFields.length" class="section-hint">{{ currentFields.length }} 项 · 必填 {{ requiredFieldCount }} 项</div>
+          </div>
+          <div v-if="!form.channelType" class="param-empty">请先选择渠道类型，参数表单将按类型自动生成</div>
+          <div v-else-if="!currentFields.length" class="param-empty">该渠道类型无需额外参数</div>
+          <el-row v-else :gutter="18">
+            <template v-for="(f, idx) in currentFields">
+              <el-col :key="idx" :span="f.type === 'textarea' ? 24 : 12">
+                <el-form-item :prop="'config_' + f.key">
+                  <template slot="label">
+                    <span>{{ f.label }}</span>
+                    <span v-if="isRequired(f)" class="req-mark">*</span>
+                  </template>
+                  <el-input v-if="f.type === 'text' || f.type === 'number'" v-model="formConfig[f.key]" :type="f.type === 'number' ? 'number' : 'text'" :placeholder="'请输入' + f.label" />
+                  <el-input v-else-if="f.type === 'password'" v-model="formConfig[f.key]" type="password" show-password :placeholder="'请输入' + f.label" />
+                  <el-input v-else-if="f.type === 'textarea'" v-model="formConfig[f.key]" type="textarea" :rows="3" :placeholder="'请输入' + f.label" />
+                  <el-switch v-else-if="f.type === 'switch'" v-model="formConfig[f.key]" />
+                  <el-select v-else-if="f.type && f.type.indexOf('select:') === 0" v-model="formConfig[f.key]" :placeholder="'请选择' + f.label" style="width: 100%">
+                    <el-option v-for="opt in f.type.substring(7).split(',')" :key="opt" :label="opt" :value="opt" />
+                  </el-select>
+                  <div v-if="f.hint" class="field-tip">{{ f.hint }}</div>
+                </el-form-item>
+              </el-col>
             </template>
-            <el-input v-if="f.type === 'text' || f.type === 'number'" v-model="formConfig[f.key]" :type="f.type === 'number' ? 'number' : 'text'" :placeholder="'请输入' + f.label" />
-            <el-input v-else-if="f.type === 'password'" v-model="formConfig[f.key]" type="password" show-password :placeholder="'请输入' + f.label" />
-            <el-input v-else-if="f.type === 'textarea'" v-model="formConfig[f.key]" type="textarea" :rows="3" :placeholder="'请输入' + f.label" />
-            <el-switch v-else-if="f.type === 'switch'" v-model="formConfig[f.key]" />
-            <el-select v-else-if="f.type && f.type.indexOf('select:') === 0" v-model="formConfig[f.key]" :placeholder="'请选择' + f.label">
-              <el-option v-for="opt in f.type.substring(7).split(',')" :key="opt" :label="opt" :value="opt" />
-            </el-select>
+          </el-row>
+        </div>
+
+        <!-- 备注 -->
+        <div class="ch-section">
+          <div class="section-head">
+            <div class="section-title">备注</div>
+          </div>
+          <el-form-item label-width="0">
+            <el-input v-model="form.remark" type="textarea" :rows="2" placeholder="如：仅用于设备离线短信，生产环境专用" />
           </el-form-item>
-        </template>
-        <el-form-item label="启用状态">
-          <el-switch v-model="form.enabled" :active-value="1" :inactive-value="0" />
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="form.remark" type="textarea" :rows="2" placeholder="备注说明" />
-        </el-form-item>
+        </div>
       </el-form>
-      <span slot="footer">
-        <el-button @click="open = false">取 消</el-button>
-        <el-button type="primary" @click="submitForm">确 定</el-button>
-      </span>
+
+      <!-- 配置 JSON 预览 -->
+      <div v-if="showConfigJson" class="json-wrap">
+        <pre class="json-preview">{{ configJsonPreview }}</pre>
+        <div class="field-tip">密钥字段以掩码显示；保存时保留掩码或留空将沿用原值</div>
+      </div>
+
+      <div slot="footer" class="dialog-footer ch-footer">
+        <el-button icon="el-icon-document" @click="showConfigJson = !showConfigJson">{{ showConfigJson ? '收起' : '查看' }}配置 JSON</el-button>
+        <div class="footer-right">
+          <el-button @click="open = false">取 消</el-button>
+          <el-button type="primary" :loading="submitLoading" @click="submitForm">保 存</el-button>
+        </div>
+      </div>
     </el-dialog>
   </div>
 </template>
@@ -110,12 +169,14 @@ export default {
   data() {
     return {
       loading: true,
+      submitLoading: false,
       showSearch: true,
       list: [],
       total: 0,
       channelMeta: [],
       queryParams: { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined },
       open: false,
+      showConfigJson: false,
       form: { id: undefined, channelType: undefined, channelName: undefined, enabled: 1, remark: undefined },
       formConfig: {},
       rules: {
@@ -128,6 +189,16 @@ export default {
     currentFields() {
       const m = this.channelMeta.find(x => x.type === this.form.channelType)
       return m ? m.fields : []
+    },
+    requiredFieldCount() {
+      return this.currentFields.filter(f => this.isRequired(f)).length
+    },
+    configJsonPreview() {
+      try {
+        return JSON.stringify(this.formConfig || {}, null, 2)
+      } catch (e) {
+        return '{}'
+      }
     }
   },
   created() {
@@ -148,22 +219,51 @@ export default {
     },
     channelTypeName(t) {
       const m = this.channelMeta.find(x => x.type === t)
-      return m ? m.name : t
+      return m ? m.name : (t || '未知渠道')
     },
-    healthTag(s) {
-      return s === 'healthy' ? 'success' : (s === 'down' ? 'danger' : 'info')
+    /* 与消息模板页统一的通道色点：短信蓝 / 推送橙 / 微信绿 / 其他灰 */
+    channelDotClass(t) {
+      if (t === 'aliyun_sms' || t === 'tencent_sms' || t === 'sms') return 'dot-sms'
+      if (t === 'pushplus') return 'dot-push'
+      if (t === 'wechat') return 'dot-wx'
+      return 'dot-web'
+    },
+    healthDotClass(s) {
+      if (s === 'healthy') return 'hd-ok'
+      if (s === 'down') return 'hd-down'
+      return 'hd-unknown'
     },
     healthText(s) {
-      return s === 'healthy' ? '正常' : (s === 'down' ? '异常' : '未知')
+      if (s === 'healthy') return '正常'
+      if (s === 'down') return '异常'
+      return '未检测'
+    },
+    isRequired(f) {
+      return f && (f.required === true || f.required === 'true')
+    },
+    /* 已配置参数项 / 该类型参数总数：列表返回值中密钥已掩码，但键仍可统计 */
+    configCount(row) {
+      const m = this.channelMeta.find(x => x.type === row.channelType)
+      const total = m && m.fields ? m.fields.length : 0
+      let filled = 0
+      try {
+        const cfg = JSON.parse(row.configJson || '{}')
+        filled = Object.keys(cfg).filter(k => cfg[k] !== '' && cfg[k] !== null && cfg[k] !== undefined).length
+      } catch (e) {
+        filled = 0
+      }
+      return total ? filled + '/' + total : String(filled)
     },
     onTypeChange() {
       this.formConfig = {}
+      this.showConfigJson = false
     },
     handleQuery() { this.queryParams.pageNum = 1; this.getList() },
     resetQuery() { this.queryParams = { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined }; this.getList() },
     handleAdd() {
       this.form = { id: undefined, channelType: undefined, channelName: undefined, enabled: 1, remark: undefined }
       this.formConfig = {}
+      this.showConfigJson = false
       this.open = true
       this.$nextTick(() => { this.$refs.form && this.$refs.form.clearValidate() })
     },
@@ -171,7 +271,9 @@ export default {
       getChannel(row.id).then(data => {
         this.form = { id: data.id, channelType: data.channelType, channelName: data.channelName, enabled: data.enabled, remark: data.remark }
         try { this.formConfig = data.configJson ? JSON.parse(data.configJson) : {} } catch (e) { this.formConfig = {} }
+        this.showConfigJson = false
         this.open = true
+        this.$nextTick(() => { this.$refs.form && this.$refs.form.clearValidate() })
       })
     },
     submitForm() {
@@ -185,12 +287,13 @@ export default {
           remark: this.form.remark,
           configJson: JSON.stringify(this.formConfig || {})
         }
+        this.submitLoading = true
         const req = payload.id ? updateChannel(payload) : addChannel(payload)
         req.then(() => {
           this.$message.success(payload.id ? '修改成功' : '新增成功')
           this.open = false
           this.getList()
-        })
+        }).finally(() => { this.submitLoading = false })
       })
     },
     handleDelete(row) {
@@ -204,3 +307,157 @@ export default {
   }
 }
 </script>
+
+<style scoped>
+/* ---------- 列表 ---------- */
+.ch-table ::v-deep th.el-table__cell {
+  background: #F7F9FC;
+  color: #6B7688;
+  font-weight: 600;
+}
+.ch-table ::v-deep .el-table__row td.el-table__cell {
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+.ch-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #1F2937;
+}
+.ch-meta {
+  font-size: 12px;
+  color: #98A1B0;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.channel-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+}
+.channel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.dot-sms { background: #205CF5; }
+.dot-push { background: #E6A23C; }
+.dot-wx { background: #1AAD19; }
+.dot-web { background: #8A93A3; }
+.ch-type { font-size: 12.5px; color: #4B5563; }
+.ch-inst { font-size: 12px; color: #98A1B0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.param-chip {
+  display: inline-block;
+  font-size: 11px;
+  color: #205CF5;
+  background: #EDF2FF;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.health-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #4B5563;
+}
+.health-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.hd-ok { background: #1AAD19; }
+.hd-down { background: #F56C6C; }
+.hd-unknown { background: #C4CAD6; }
+.mono-time {
+  font-family: Consolas, "SFMono-Regular", monospace;
+  font-size: 12px;
+  color: #6B7280;
+}
+.op-edit { color: #205CF5; }
+.op-del { color: #F56C6C; }
+
+/* ---------- 弹窗分区 ---------- */
+.ch-form { padding: 2px 4px 0; }
+.ch-section {
+  border: 1px solid #EDF0F5;
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+  background: #fff;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+}
+.section-title::before {
+  content: "";
+  width: 3px;
+  height: 13px;
+  background: #205CF5;
+  border-radius: 2px;
+}
+.section-hint { font-size: 11.5px; color: #98A1B0; }
+.section-switch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: #4B5563;
+}
+.switch-label { font-size: 13px; color: #4B5563; }
+.field-tip {
+  font-size: 11.5px;
+  color: #98A1B0;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.req-mark {
+  color: #F56C6C;
+  font-size: 13px;
+  margin-left: 3px;
+  font-style: normal;
+}
+.param-empty {
+  font-size: 12px;
+  color: #98A1B0;
+  padding: 18px 0;
+  text-align: center;
+  background: #FBFCFE;
+  border: 1px dashed #E5E9F0;
+  border-radius: 8px;
+}
+
+/* ---------- 配置 JSON ---------- */
+.json-wrap { padding: 0 4px; }
+.json-preview {
+  background: #1e1e1e;
+  color: #d4d4d4;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-family: Consolas, monospace;
+  overflow-x: auto;
+  white-space: pre;
+  margin: 0 0 6px;
+}
+
+/* ---------- 底部操作栏 ---------- */
+.ch-footer { display: flex; align-items: center; }
+.footer-right { margin-left: auto; display: flex; gap: 10px; }
+</style>

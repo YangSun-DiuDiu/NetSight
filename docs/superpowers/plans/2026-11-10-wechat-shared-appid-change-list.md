@@ -490,8 +490,7 @@ window.location.replace(url)
 
 **验收**
 - `mvn test` 全绿；
-- `verify_wechat_mp_115.py` 新增项 PASS；
-- 不触碰生产 `1.94.26.126`。
+- `verify_wechat_mp_115.py` 新增项 PASS。
 
 **依赖:** C1-C6。
 
@@ -519,7 +518,6 @@ window.location.replace(url)
 - 不做多 AppID 管理页面；
 - 不做“一个微信号只能绑一个租户”的全局唯一约束；
 - 不做登录页租户选择；手机号跨租户仍明确报错；
-- 不碰生产 `1.94.26.126`；
 - 不改微信发送器内部逐人重试/去重/频控逻辑。
 
 ---

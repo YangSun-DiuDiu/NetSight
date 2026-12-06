@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - 分支：`feature/wechat-mp-full-support`，基线 `bfdcf47`；不混入 `feature/repairer-user-account-binding`。
-- 只改测试环境 `115.159.194.149`；生产 `1.94.26.126` 全程不触碰。
+- 只改测试环境 `115.159.194.149`。
 - 首次登录手机号查不到 `notify_contact`：**不插入、不自动创建**；只绑 `status=1` 的唯一已登记联系人；登录不阻断。
 - 微信模板字段截断：`thing/const/first/remark` 20、`phrase/letter/symbol` 5、`character_string/number` 32、`amount/date` 10、`time` 20。
 - 微信接口：`https://api.weixin.qq.com/cgi-bin/stable_token`、`/cgi-bin/message/template/send`、`/sns/oauth2/access_token`、`https://open.weixin.qq.com/connect/oauth2/authorize`。

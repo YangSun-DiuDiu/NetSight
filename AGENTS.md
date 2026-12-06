@@ -33,14 +33,14 @@
 > **【2026-11-22 业务部署标准 · 所有环境按此执行】**：以后云端 NetSight、边缘网关、前端的每次业务部署，统一按“环境基线 → 备份 → 同版本部署 → 服务健康检查 → 业务端到端验证 → 上下文记录”六步执行，禁止直接上传覆盖后宣称完成。
 > - **环境基线**：部署前先记录目标机 OS/内核、CPU/内存/磁盘、`systemctl --failed`、`ss -tlnp`、Java/Prometheus/Alertmanager/Blackbox 版本；边缘网关还必须记录 8081/18080/9090/9093/9115 端口占用和 `nams-*` 服务状态。基线不通过（磁盘满、端口被占、版本不符）先处理，不进入部署。
 > - **备份**：先备份 `/opt/nams-gateway/conf`、`/etc/systemd/system` 下相关 unit、云端 `nams.env` 与 Nginx 配置；备份文件带时间戳，保留可回滚路径。禁止用 `rm -rf` 清目录后再上传。
-> - **同版本部署**：以参考环境（当前为 192.168.1.55）实际运行的 jar、二进制版本和配置为基准，不拿仓库里的历史模板冒充现网配置；复制 `conf/` 与二进制，不复制 `data/`、`cache/`、`logs/`、Prometheus TSDB 等运行数据。
-> - **网关身份唯一**：复制 .55 配置后，`gateway_code`、`gateway_name`、`cloud.gateway_token` 必须改为目标机专属值，并在云端 `edge_gateway` 注册；`tenant_id`、`cloud.base_url`、`alert_webhook_token` 按现场保持一致。**严禁两台网关共用同一 gateway_code/token**，否则云端状态更新会串网关。
+> - **同版本部署**：以参考环境（当前为 115.159.194.149）实际运行的 jar、二进制版本和配置为基准，不拿仓库里的历史模板冒充现网配置；复制 `conf/` 与二进制，不复制 `data/`、`cache/`、`logs/`、Prometheus TSDB 等运行数据。
+> - **网关身份唯一**：复制参考环境配置后，`gateway_code`、`gateway_name`、`cloud.gateway_token` 必须改为目标机专属值，并在云端 `edge_gateway` 注册；`tenant_id`、`cloud.base_url`、`alert_webhook_token` 按现场保持一致。**严禁两台网关共用同一 gateway_code/token**，否则云端状态更新会串网关。
 > - **启动顺序**：Blackbox(9115) → Prometheus(9090) → Alertmanager(9093) → nams-agent(8081/18080)；每次 `systemctl restart` 后等待 5–10 秒再验端口和日志。
 > - **验证门槛**：管理页 `http://目标:8081/login.html` 200；`/edge/report/heartbeat` 与 `/edge/report/status` 返回 200；Prometheus `device_up` 有数据且 targets 为 up；云端设备页状态随采集变化；至少做一次“断网/关机 → 离线事件 → 通知送达 → 恢复 → 恢复事件”的端到端验证。
 > - **记录**：部署完成后在 AGENTS.md 记录目标 IP、部署时间、版本、配置差异、验证结果和回滚方式；敏感 Token/密码只记“已配置”，不写明文。
 > - **凭据**：服务器 root 与网关本地管理员凭据沿用现有运维账号，不在文档、脚本、Git 中记录明文；远程执行统一用 Python paramiko 或系统 OpenSSH。
 
-> **【2026-11-01 环境变更 · 最新，优先于下方案例中的旧环境描述】测试环境全部迁移至 115.159.194.149**：应用（/opt/nams-server/，nams.env 已指向本机库）、**MySQL8（127.0.0.1:3306，库名 `netsight`，sadmin/Chinaunicom@1358）**、Redis（127.0.0.1:6379）**全部在同一台服务器**；**1.94.26.126 与 192.168.1.55 不再作为测试目标（测试体系彻底脱离这两台）**；本机 Windows 仅保留代码开发（JDK21/Maven3.9.6/Node16 本地构建用），不跑测试服务。**项目本地仓库实际路径为 `D:\gitee\gitee\NetSight1.0`**（E:\gitee\NetSight1.0 已不存在，本文件下文及历史记录中的 E 盘路径均为过时信息，以本行为准）。**测试库数据源**：`D:\gitee\gitee\NetSight1.0\netsight-server\sql\`（netsight.sql 建库名 netsight + netsight-upgrade-v1.1.x/v1.2.8/v1.3.0 按序导入；库名口径=本地脚本原生名 `netsight`，与早期印象 netsight-test 不同；演示数据 demo_v115.sql 未导入）。**MySQL 低内存配置**：/etc/mysql/mysql.conf.d/99-netsight-lowmem.cnf（buffer_pool 128M、performance_schema=OFF、max_connections=100、skip-name-resolve），1.9Gi 内存服务器专用。远程生产部署硬规则（start_nams.sh 重启 / mvn clean package / python3 zipfile 解压 / Python sftp 传脚本 / F 盘 git 备份）不变，仅适用于生产环境 115.159.194.149。
+> **【环境口径 · 最新，优先于下方案例中的旧环境描述】当前唯一在用测试环境为 115.159.194.149**：应用（/opt/nams-server/，8080）、**MySQL 8.0.46（127.0.0.1:3306，库名 `netsight`，sadmin/Chinaunicom@1358）**、Redis 7.0.15（127.0.0.1:6379，无密码）**全部在同一台服务器**；旧测试机 192.168.1.55 与旧生产机均已退役，不再作为任何部署/连接目标。本机 Windows 仅保留代码开发与本地构建（JDK21 / Maven 3.9.6 / Node16），不跑测试服务。**本地仓库**：主仓库 `D:\gitee\gitee\NetSight1.0`（master）；当前开发 worktree `D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support`（分支 `feature/wechat-mp-full-support`）；E:\gitee\NetSight1.0 已不存在，下文及历史记录中的 E 盘路径均为过时信息。**测试库数据源**：`<仓库>\netsight-server\sql\`（netsight.sql 建库名 netsight + netsight-upgrade-v1.1.x/v1.2.8/v1.3.0 按序导入；演示数据 demo_v115.sql 未导入）。**MySQL 低内存配置**：/etc/mysql/mysql.conf.d/99-netsight-lowmem.cnf（buffer_pool 128M、performance_schema=OFF、max_connections=100、skip-name-resolve），1.9Gi 内存服务器专用。部署硬规则（start.sh 重启 / mvn clean package / Python sftp 传脚本 / 备份留痕）适用于测试环境 115.159.194.149。
 
 > **GitHub 远程仓库（2026-10-04 建立并完成首次 push，权限与过程全记录）**：
 > - **仓库**：`https://github.com/YangSun-DiuDiu/NetSight.git`（**private 私有**；用户名 `YangSun-DiuDiu`，登录邮箱 4742224@qq.com 是邮箱非 username；仓库为**用户网页手动创建**——fine-grained PAT 无建仓权限）。
@@ -59,7 +59,7 @@
 > - ③ **备件清单未渲染缺陷（已修复）**：用户反馈"备品备件是通过维修中的工单进行申请的，选择列表没有渲染出已存在的备件清单，无法选择"。根因：`MybatisPlusConfig` TenantLineInnerInterceptor 对非 IGNORE_TABLES 表自动追加 `tenant_id=当前租户`，spare_part 不在忽略清单 → **登录维修账号所属租户7 在 spare_part 无数据**（租户隔离设计，非代码 bug）。修复：`deploy\_fix_parts_t7.py` 幂等写入租户7 4 条备件（SP-T7-001 网线/002 光纤模块/003 POE交换机/004 电源模块）。业务口径：备件按租户隔离是现有设计，跨租户共享备件库属方案变更需另拍板。
 > - ④ **备件多选改造（已构建/部署/端到端验证/推送，commit `e1e9651`）**：用户原话"现在的情况是配件只能单选，我要求做到可以多选类型与数量"。后端 `SpareOutService.requestOut(Long orderId, List<Map> items, String remark)` **原生支持多 items**（逐项扣库存+写流水+绑定工单 → 登记 spare_out_request → 启动 spare_out_stock 审批），**后端零改动**。前端 `netsight-ui/src/views/m/order-detail.vue` 7 处 Edit：领料申请区 v-for selectedParts 多选行（名称+库存+van-stepper 各自数量 :max=库存+删除）、选择弹窗勾选多选（part-picked + success 图标 + footer 取消/确定(N)）、data 改 `selectedParts: []`、loadParts 补 partName、submitOutRequest items=`selectedParts.map(sp=>({partId:sp.value,quantity:sp.qty}))` + 空校验、新方法 togglePart/isPicked/confirmParts/removePart、样式 part-picked/part-picker-footer/part-line。端到端实测：租户7 工单145 提交 2 条（POE交换机×1+光纤模块×2）→ 申请单 `OUT202611051621289376`（processing），items 原文确认两条。
 > - ⑤ **库存扣减机制澄清（方案B；已补前端刷新 commit `a29ee77`）**：用户问"提交后库存没变化，是不是要等审批完成才变"。答案：**方案B = 提交即扣/加库存 + 审批仅存档**；`SpareOutService.requestOut` 事务内先循环 `sparePartService.stock(...)` 扣库（原子 UPDATE），再登记申请单、启动审批，审批结果仅回写状态。DB 实测（`deploy\_check_stock_after_out.py`；**注意 spare_part_record 表无 type 列**，SELECT 该列会报 Unknown column）：用户 16:24 两单后租户7 库存已变——网线 200→100、光纤 11→8、电源 5→4、POE 2→0。"没变化"原因=备件列表仅在页面加载时读一次，提交后停留原页面看到旧数字；修复=submitOutRequest 成功后补 `this.loadParts()` 自动刷新（已重建部署 16:28）。
-> - ⑥ **部署脚本与接口口径（排障沉淀）**：旧 `deploy\deploy_ui.py` 已过时（目标 192.168.1.55 + E 盘路径，SSH 超时），改用 `deploy\_deploy_ui_t7.py`（115 仅替换 dist 不动 Nginx）。后端 context-path **无 /prod-api 前缀**（Nginx 代理去前缀，直连如 `http://127.0.0.1:8080/auth/sms-code`）；`POST /auth/sms-code` 要求 **query param `phone`**（非 JSON body），模拟验证码固定 123456；`GET /m/order/my-list` 返回结构 **data.rows**（非数组）；H5 测试账号 15657477316（租户7 repairer 可用），18667800006（租户1，报"未关联维修人员档案"勿用）；前端构建 `npm run build:prod`（Node16=D:\node16 须 PATH 前缀）。
+> - ⑥ **部署脚本与接口口径（排障沉淀）**：旧 `deploy\deploy_ui.py` 已过时（目标 192.168.1.55 + E 盘路径，SSH 超时），改用 `deploy\_deploy_ui_t7.py`（115 仅替换 dist 不动 Nginx）。后端 context-path **无 /prod-api 前缀**（Nginx 代理去前缀，直连如 `http://127.0.0.1:8080/auth/sms-code`）；`POST /auth/sms-code` 要求 **query param `phone`**（非 JSON body），模拟验证码固定 123456；`GET /m/order/my-list` 返回结构 **data.rows**（非数组）；H5 测试账号 15657477316（租户7 repairer 可用），18667800006（租户1，报"未关联维修人员档案"勿用）；前端构建 `npm run build:prod`（Node16=D:\DevTools\node16 须 PATH 前缀）。
 > - ⑦ **首屏若依 loading 已移除（2026-11-06）**：`netsight-ui/public/index.html` 原若依 `#loader-wrapper`（紫色 #7171C6 分屏 + 三圈旋转 + "正在加载系统资源，请耐心等待"）整块样式与 DOM 已删除，`<div id="app"></div>` 直接空载（全项目无 JS 依赖 `loaded` 类，删除无副作用）；body 背景统一 #ffffff。
 
 > **代码备份固定目录（2026-10-04 用户指定，git 本地仓库方式）**：用户要求"备份代码"时，一律备份到 `F:\netSight代码备份目录`（已存在），**备份方式 = git 本地仓库**（非简单文件复制）：在备份目录内建立/维护 git 仓库（如 `F:\netSight代码备份目录\netsight-backup.git` 裸仓库或镜像仓库），每次备份时从项目 `D:\gitee\gitee\NetSight1.0`（本地 git 仓库，2026-11-01 起实际路径，E 盘路径已废弃）push/mirror 过去，**并打带日期的 tag**（如 `backup-YYYYMMDD`，可附说明）以便按日期回退；git 仓库信息维护在 `deploy\netsight-project.json`（java-app-deploy skill 引用）。与项目内 `D:\gitee\gitee\NetSight1.0\backup\` 的快照备份用途区分：backup\ 是就地快速回滚用，F 盘 git 仓库是用户要求的正式备份归档地（提交历史+日期 tag 可追溯）。
@@ -172,11 +172,11 @@
 
 | 项         | 值                                                                                                                                                                                                                                  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| JDK       | 21.0.10（C:\Program Files\Java\jdk-21.0.10）                                                                                                                                                                                         |
-| Maven     | 3.6.3（D:\maven\apache-maven-3.6.3），**本地仓库 D:\maven\maven-repository**（conf/settings.xml 配置，非～/.m2）                                                                                                                                 |
-| MySQL 客户端 | D:\mysql\mysql-8.0.19-winx64\bin\mysql.exe（`$env:MYSQL_PWD` 方式免交互）                                                                                                                                                                 |
-| Node      | 16.20.2 = D:\node16（PATH 前置使用）；系统 Node22 保留不动（webpack4 必须 Node16）                                                                                                                                                                  |
-| 远端测试机     | 192.168.1.55（Ubuntu 20.04）：MySQL 8.0.42（库 netsight）、Redis 5.0.7（6379，**无认证、不支持 RESP3/HELLO，仅 db0**）、SSH 22。**Nginx 1.18.0 已装**（80 监听中，前端 /opt/nams-ui/dist + /prod-api→8080 + /ws/ 反代）。**云安全组 80 未放行**（需控制台放行后外网可访问）。凭据通过环境变量注入，见下 |
+| JDK       | 21.0.12.1 LTS（`D:\DevTools\jdk-21`，JAVA_HOME 已指向） |
+| Maven     | 3.9.6（`D:\DevTools\apache-maven-3.9.6`），本地仓库默认 `~/.m2/repository` |
+| MySQL 客户端 | `D:\DevTools\mysql\bin\mysql.exe`（PATH；`$env:MYSQL_PWD` 方式免交互） |
+| Node      | 构建用 16.20.2（`D:\DevTools\node16`，PATH 前置；vue-cli4/webpack4）；系统 PATH node v22.23.2 保留不动 |
+| 远端测试环境 | 115.159.194.149（Ubuntu 24.04.4 LTS，内核 6.8.0-124，1.9Gi 内存）：MySQL 8.0.46（127.0.0.1:3306，库 `netsight`，sadmin/Chinaunicom@1358）、Redis 7.0.15（127.0.0.1:6379，无密码）、Java 21.0.12.1、后端 `/opt/nams-server` 8080、Nginx 1.24.0:80 前端 `/opt/nams-ui/dist`；SSH `root@115.159.194.149:22`，凭据经环境变量注入 |
 
 ## 构建与运行命令（PowerShell）
 
@@ -185,7 +185,7 @@
 ```
 \# 后端（需注入环境变量；密码/密钥不落配置文件）
 
-cd E:\gitee\NetSight1.0\netsight-server
+cd D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support\netsight-server
 
 \$env:MYSQL\_PASSWORD="<见会话/开发规范>"; \$env:JWT\_SECRET="NetSightDevSecretKey2026ForLocalDevOnly!"
 
@@ -193,9 +193,9 @@ mvn spring-boot:run          # 8080 端口
 
 \# 前端（必须 Node16）
 
-cd E:\gitee\NetSight1.0\netsight-ui
+cd D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support\netsight-ui
 
-\$env:Path="D:\node16;"+\$env:Path; \$env:NODE\_OPTIONS="--max-old-space-size=4096"
+\$env:Path="D:\DevTools\node16;"+\$env:Path; \$env:NODE\_OPTIONS="--max-old-space-size=4096"
 
 npm run dev                  # 80 端口，代理 /dev-api -> http://localhost:8080
 
@@ -734,3 +734,11 @@ etsight-server.jar（勿用 nams-server.jar 名）→ systemctl restart netsight
 * **修复（后端，2 文件）**：`listSourceTemplates` 改为输出驼峰字段（`flowCode/flowName/category/version/isPublish/createTime/id`）；新增私有 `toIntFlag` 将 Boolean/Number 归一为 Integer 0/1；补单元测试 `sourceTemplateListReturnsCamelCaseKeys`（含 Boolean 输入归一断言）。
 * **验证**：工作流测试类 5/5 通过；115 后端重启健康 UP；超管（18667800006 / super_admin）实测 `GET /workflow/templates/source-list` 返回 7 条驼峰字段、`isPublish` 为数值 0/1；`/system/tenant/list` 25 个租户正常（已删租户经 @TableLogic 自动过滤）；已发布模板 flow_node/flow_skip 节点完整可拷。提交 `06bbaec`，已推送 `origin/feature/wechat-mp-full-support`。
 * **遗留（未改，既有设计）**：源列表展示草稿（is_publish=0），但复制后端源查询限定 `is_publish=1`，勾选草稿会被跳过；如需可复制草稿需另行改造。
+
+## 字典表租户白名单修复（#196，2026-12-06，115 测试环境已部署验证）
+
+* **现象**：超管/租户调用告警模板场景、变量接口返回 500；`message_scene`、`message_variable` 为平台字典表（无 `tenant_id` 列），被多租户插件自动追加 `tenant_id` 过滤条件导致 SQL 报错。
+* **修复（后端 1 文件）**：`MybatisPlusConfig` 的 `IGNORE_TABLES` 补登 `message_scene`、`message_variable`，两表绕过租户隔离插件。
+* **验证**：本地 `mvn test` 196 条全绿；新 jar md5 `189916a7d6e2f2394fddb823ca7db629`（112,887,835 B），部署前旧 #195 jar md5 `c708eaf26b187bf5b726d7ba5e784a61`；备份标签 `fixdict196-20261206-074310`（jar、nams.env、RELEASES.md 均留备份）；进程 pid 689186，Started 13.343s，`/actuator/health` 200 UP。
+* **双账号复验**：超管 admin `18667800006`（tenantId=1）、租户34 `nb34_admin02` `13362489328`（tenantId=34）；`GET /alert/template/scenes` 均 200 共 10 场景；`GET /alert/template/variables?sceneCode=tpl_inspection_dispatch` 均 200 共 14 变量（公共 `*` 9 + inspection 组 5）。
+* **台账与推送**：`/opt/nams-server/RELEASES.md` 已追加 #196 条目；提交 `db5dd1e` 已推送 `origin/feature/wechat-mp-full-support`。

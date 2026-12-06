@@ -22,7 +22,7 @@
 - H5 身份识别顺序固定为：JWT `repairerId` → `userId` → 存量手机号（仅 `user_id IS NULL`）；手机号只用于验证码与通知。
 - 维修人员状态固定为 `1 在岗 / 0 休假 / 2 离职`；人员类型固定为 `1 内聘 / 2 外聘 / 0 存量未分类`。
 - 所有维修人员写操作必须显式校验租户；超级管理员也不能绕过“用户与档案同租户”的校验。
-- 测试只允许使用 `115.159.194.149` 的 `netsight` 库与 Redis；生产库 `1.94.26.126:3306/netsight-producton` 严禁用于测试。
+- 测试只允许使用 `115.159.194.149` 的 `netsight` 库与 Redis。
 - 后端构建固定使用 `D:\DevTools\apache-maven-3.9.6\bin\mvn.cmd`；前端构建固定使用 `D:\DevTools\node16`，不改系统 Node 22。
 - 后端打包必须执行 `mvn clean package -DskipTests`；省略 `clean` 会残留已删除类的 `.class`。
 - 测试环境应用目录 `/opt/nams-server/`，重启优先使用 `start_nams.sh`；禁止直接 `nohup java -jar`。若目录只有 `start.sh`，先记录实际脚本名再执行。

@@ -1,5 +1,5 @@
 -- 服务号消息推送全面支持：结构变更（幂等）
--- 适用库：netsight（115 测试环境）；生产 1.94.26.126 不执行本脚本。
+-- 适用库：netsight（115 测试环境）。
 
 -- notification_log 三列
 SET @col := (SELECT COUNT(*) FROM information_schema.columns

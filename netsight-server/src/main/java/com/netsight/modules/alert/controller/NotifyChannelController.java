@@ -82,12 +82,19 @@ public class NotifyChannelController {
         return R.ok();
     }
 
-    /** 单渠道连通性测试：直发一条测试消息，返回成功/失败与耗时 */
+    /**
+     * 单渠道连通性测试：直发一条测试消息，返回成功/失败与耗时。
+     * target 为可选的测试目标（手机号 / openid / 成员账号 / 邮箱 / PushPlus Token），
+     * 仅本次请求生效，不落库；缺省时沿用渠道配置中的默认接收人。
+     */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:edit')")
     @PostMapping("/{id}/test")
     @Log(module = "通知渠道", action = "渠道连通性测试")
-    public R<Map<String, Object>> test(@PathVariable Long id) {
-        return R.ok(channelService.testChannel(id));
+    public R<Map<String, Object>> test(@PathVariable Long id,
+                                       @RequestBody(required = false) Map<String, Object> body) {
+        Object raw = body == null ? null : body.get("target");
+        String target = raw == null ? null : String.valueOf(raw);
+        return R.ok(channelService.testChannel(id, target));
     }
 
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:remove')")

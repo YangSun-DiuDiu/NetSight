@@ -170,9 +170,10 @@ public class OperLogAspect {
         try {
             String json = objectMapper.writeValueAsString(args);
             // 脱敏：password/secret/token（含 webhookToken/pushplusToken/gatewayToken 等驼峰变体）/smsCode/authorization
-            // 等字段值替换为 ***。(?i) 不区分大小写 + 两端边界，覆盖 JSON 中各类大小写与驼峰键名，
+            // 以及测试目标类隐私字段 phone/mobile/openid/target（渠道连通性测试会带手机号、openid、Token）。
+            // (?i) 不区分大小写 + 两端边界，覆盖 JSON 中各类大小写与驼峰键名，
             // 防止 gatewayToken/pushplusToken/webhookToken 等大写变体绕过脱敏导致 Token 明文落审计日志。
-            json = json.replaceAll("(?i)(\"(?:password|oldpassword|newpassword|secret|token|accesstoken|authorization|webhooktoken|pushplustoken|gatewaytoken|smscode)\"\\s*:\\s*\")[^\"]*(\")", "$1***$2");
+            json = json.replaceAll("(?i)(\"(?:password|oldpassword|newpassword|secret|token|accesstoken|authorization|webhooktoken|pushplustoken|gatewaytoken|smscode|phone|mobile|openid|target)\"\\s*:\\s*\")[^\"]*(\")", "$1***$2");
             if (json.length() > MAX_PARAM_LENGTH) {
                 return json.substring(0, MAX_PARAM_LENGTH) + "...(已截断)";
             }

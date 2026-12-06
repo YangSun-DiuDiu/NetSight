@@ -259,6 +259,7 @@ public class SparePartService {
                 labels.put("partNo", part.getPartNo());
                 labels.put("part_no", part.getPartNo());
                 labels.put("partType", part.getPartType() == null ? "" : part.getPartType());
+                labels.put("part_type", part.getPartType() == null ? "" : part.getPartType());
                 labels.put("quantity", quantity);
                 labels.put("unit", part.getUnit() == null ? "" : part.getUnit());
                 labels.put("safeStock", safeStock);

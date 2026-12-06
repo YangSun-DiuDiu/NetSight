@@ -93,7 +93,10 @@ export const FALLBACK_VARIABLES = [
   { sceneCode: '*', varName: 'content', varType: 'string', required: 0, example: '示例告警内容', description: '事件正文' },
   { sceneCode: '*', varName: 'time', varType: 'datetime', required: 0, example: '2026-12-05 10:00:00', description: '事件发生时间' },
   { sceneCode: '*', varName: 'order_no', varType: 'string', required: 0, example: 'WO20261205001', description: '工单编号' },
-  { sceneCode: '*', varName: 'repairer_name', varType: 'string', required: 0, example: '张工', description: '维修人员姓名' }
+  { sceneCode: '*', varName: 'repairer_name', varType: 'string', required: 0, example: '张工', description: '维修人员姓名' },
+  { sceneCode: '*', varName: 'device_location', varType: 'string', required: 0, example: '一楼机房', description: '设备/工单所在位置' },
+  { sceneCode: '*', varName: 'tenant_name', varType: 'string', required: 0, example: '测试租户', description: '所属租户名称' },
+  { sceneCode: '*', varName: 'part_type', varType: 'string', required: 0, example: '光模块', description: '备件类型' }
 ]
 
 /**

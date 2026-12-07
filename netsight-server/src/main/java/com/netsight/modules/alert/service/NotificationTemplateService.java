@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
-import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,13 +40,15 @@ public class NotificationTemplateService {
     /**
      * 分页查询模板（租户隔离）
      */
-    public PageResult<NotificationTemplate> pageTemplate(long pageNum, long pageSize, String templateName, String channelType) {
+    public PageResult<NotificationTemplate> pageTemplate(long pageNum, long pageSize, String templateName, String channelType, Long tenantId) {
         Page<NotificationTemplate> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationTemplate> wrapper = new LambdaQueryWrapper<NotificationTemplate>()
                 .like(StringUtils.hasText(templateName), NotificationTemplate::getTemplateName, templateName)
                 .eq(StringUtils.hasText(channelType), NotificationTemplate::getChannelType, channelType);
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(NotificationTemplate::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(NotificationTemplate::getTenantId, tenantId);
         }
         wrapper.orderByDesc(NotificationTemplate::getId);
         Page<NotificationTemplate> result = templateMapper.selectPage(page, wrapper);
@@ -55,26 +56,9 @@ public class NotificationTemplateService {
     }
 
     /**
-     * 模板下拉（不跨租户）
-     */
-    public List<NotificationTemplate> listOptions(String channelType) {
-        LambdaQueryWrapper<NotificationTemplate> wrapper = new LambdaQueryWrapper<NotificationTemplate>()
-                .eq(NotificationTemplate::getEnabled, 1);
-        if (StringUtils.hasText(channelType)) {
-            wrapper.eq(NotificationTemplate::getChannelType, channelType);
-        }
-        if (!SecurityUtils.isSuperAdmin()) {
-            wrapper.eq(NotificationTemplate::getTenantId, SecurityUtils.getTenantId());
-        }
-        return templateMapper.selectList(wrapper);
-    }
-
-    /**
      * 新增模板。
-     * 设计：templateCode 是"模板组编码"——同 code 下允许挂多个通道（短信/微信/PushPlus），
-     * 由 dispatchByTemplateGroup 遍历同 code 全部启用模板实现多通道下发。
-     * 因此唯一性约束不是 (tenantId, templateCode)，而是 (tenantId, templateCode, channelId)：
-     * 同一个通道实例在同一个模板组里只能绑一次，避免重复发送。
+     * 1:1:1 收口后唯一性约束为 (tenantId, templateCode)：一个场景编码在一个租户下至多一条启用模板行；
+     * 渠道实例由模板行 channel_id 绑定，channelId 非空与渠道可用性校验见下。
      */
     public void addTemplate(NotificationTemplate template) {
         if (template.getChannelId() == null) {
@@ -87,11 +71,10 @@ public class NotificationTemplateService {
         notifyChannelService.assertChannelUsable(template.getChannelId(), template.getTenantId());
         Long count = templateMapper.selectCount(new LambdaQueryWrapper<NotificationTemplate>()
                 .eq(NotificationTemplate::getTemplateCode, template.getTemplateCode())
-                .eq(NotificationTemplate::getTenantId, template.getTenantId())
-                .eq(NotificationTemplate::getChannelId, template.getChannelId()));
-        if (count > 0) {
+                .eq(NotificationTemplate::getTenantId, template.getTenantId()));
+        if (count != null && count > 0) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
-                    "该通道实例已绑定到模板组[" + template.getTemplateCode() + "]，请勿重复添加（同组可挂多个不同通道）");
+                    "该场景在当前租户下已存在模板");
         }
         templateMapper.insert(template);
     }
@@ -110,6 +93,17 @@ public class NotificationTemplateService {
         }
         // 模板归属租户锁定为原记录租户，防止通过更新把模板挂到其他租户
         template.setTenantId(exist.getTenantId());
+        // 唯一性校验与新增同口径：(tenantId, templateCode)，排除自身；不过滤 enabled
+        String effectiveCode = StringUtils.hasText(template.getTemplateCode())
+                ? template.getTemplateCode() : exist.getTemplateCode();
+        Long duplicateCount = templateMapper.selectCount(new LambdaQueryWrapper<NotificationTemplate>()
+                .eq(NotificationTemplate::getTemplateCode, effectiveCode)
+                .eq(NotificationTemplate::getTenantId, exist.getTenantId())
+                .ne(NotificationTemplate::getId, template.getId()));
+        if (duplicateCount != null && duplicateCount > 0) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "该场景在当前租户下已存在模板");
+        }
         notifyChannelService.assertChannelUsable(template.getChannelId(), exist.getTenantId());
         String channelType = StringUtils.hasText(template.getChannelType())
                 ? template.getChannelType() : exist.getChannelType();

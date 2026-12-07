@@ -42,7 +42,7 @@ public class NotificationContactService {
      * 管理端分页（非超管仅本租户）
      */
     public PageResult<NotificationContact> pageContact(long pageNum, long pageSize,
-                                                       String name, String mobile, Integer status) {
+                                                       String name, String mobile, Integer status, Long tenantId) {
         Page<NotificationContact> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationContact> wrapper = new LambdaQueryWrapper<NotificationContact>()
                 .like(StringUtils.hasText(name), NotificationContact::getName, name)
@@ -50,6 +50,8 @@ public class NotificationContactService {
                 .eq(status != null, NotificationContact::getStatus, status);
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(NotificationContact::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(NotificationContact::getTenantId, tenantId);
         }
         wrapper.orderByDesc(NotificationContact::getId);
         Page<NotificationContact> result = contactMapper.selectPage(page, wrapper);

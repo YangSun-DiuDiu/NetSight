@@ -5,6 +5,11 @@
       <el-form-item label="关键字" prop="keyword">
         <el-input v-model="queryParams.keyword" placeholder="模块/操作内容/URI" clearable size="small" style="width: 220px" @keyup.enter.native="handleQuery" />
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -14,6 +19,14 @@
     <!-- 操作日志列表 -->
     <el-table border v-loading="loading" :data="logList">
       <el-table-column label="ID" prop="id" width="70" align="center" />
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="模块" prop="deviceName" width="120" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" type="info">{{ scope.row.deviceName }}</el-tag>
@@ -69,9 +82,11 @@
 
 <script>
 import { listOperationLog } from '@/api/alert/operationLog'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'OperationLog',
+  mixins: [tenantColumn],
   data() {
     return {
       loading: true,
@@ -83,7 +98,8 @@ export default {
       queryParams: {
         pageNum: 1,
         pageSize: 10,
-        keyword: ''
+        keyword: '',
+        tenantId: undefined
       }
     }
   },

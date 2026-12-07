@@ -39,8 +39,9 @@ public class AlertEventController {
                                            @RequestParam(defaultValue = "10") long pageSize,
                                            @RequestParam(required = false) String eventType,
                                            @RequestParam(required = false) String severity,
-                                           @RequestParam(required = false) String status) {
-        return R.ok(eventCenterService.pageEvent(pageNum, pageSize, eventType, severity, status));
+                                           @RequestParam(required = false) String status,
+                                           @RequestParam(required = false) Long tenantId) {
+        return R.ok(eventCenterService.pageEvent(pageNum, pageSize, eventType, severity, status, tenantId));
     }
 
     /**
@@ -51,8 +52,9 @@ public class AlertEventController {
     @GetMapping("/operation-log")
     public R<PageResult<EventRecord>> operationLog(@RequestParam(defaultValue = "1") long pageNum,
                                                     @RequestParam(defaultValue = "10") long pageSize,
-                                                    @RequestParam(required = false) String keyword) {
-        return R.ok(eventCenterService.pageOperationLog(pageNum, pageSize, keyword));
+                                                    @RequestParam(required = false) String keyword,
+                                                    @RequestParam(required = false) Long tenantId) {
+        return R.ok(eventCenterService.pageOperationLog(pageNum, pageSize, keyword, tenantId));
     }
 
     /**

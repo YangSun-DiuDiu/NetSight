@@ -11,15 +11,6 @@ export function listTemplate(query) {
   }).then(res => res.data)
 }
 
-// 模板下拉（规则配置选择模板用）
-export function listTemplateOptions(channelType) {
-  return request({
-    url: '/alert/template/options',
-    method: 'get',
-    params: channelType ? { channelType: channelType } : {}
-  }).then(res => res.data)
-}
-
 // 新增模板
 export function addTemplate(data) {
   return request({

@@ -37,15 +37,16 @@ public class NotifyChannelController {
     public R<PageResult<NotifyChannel>> list(@RequestParam(defaultValue = "1") long pageNum,
                                              @RequestParam(defaultValue = "10") long pageSize,
                                              @RequestParam(required = false) String channelType,
-                                             @RequestParam(required = false) String channelName) {
-        return R.ok(channelService.page(pageNum, pageSize, channelType, channelName));
+                                             @RequestParam(required = false) String channelName,
+                                             @RequestParam(required = false) Long tenantId) {
+        return R.ok(channelService.page(pageNum, pageSize, channelType, channelName, tenantId));
     }
 
     /** 渠道下拉选项（规则/手动发送选渠道实例用） */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:list')")
     @GetMapping("/options")
     public R<List<NotifyChannel>> options() {
-        return R.ok(channelService.page(1, 1000, null, null).getRows());
+        return R.ok(channelService.page(1, 1000, null, null, null).getRows());
     }
 
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:channel:list')")

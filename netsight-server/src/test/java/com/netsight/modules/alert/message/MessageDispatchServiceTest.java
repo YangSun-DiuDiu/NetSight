@@ -256,7 +256,7 @@ class MessageDispatchServiceTest {
         NotificationTemplate sms = smsTemplate();
         sms.setChannelType("sms");
         sms.setChannelId(100L);
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(sms));
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(sms);
         when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
                 .thenReturn(List.of(channel(100L, "aliyun_sms")));
         when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
@@ -276,44 +276,31 @@ class MessageDispatchServiceTest {
     // ---------- dispatchByScene / dispatchDirect ----------
 
     @Test
-    void dispatchBySceneSendsToAllBoundChannels() {
+    void dispatchBySceneSendsSingleBoundChannel() {
         NotificationTemplate sms = smsTemplate();
         sms.setChannelId(100L);
-        NotificationTemplate push = pushplusTemplate();
-        push.setChannelId(200L);
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(sms, push));
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(sms);
         when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
                 .thenReturn(List.of(channel(100L, "sms")));
-        when(notifyChannelService.resolveChannels(List.of(200L), TENANT_ID))
-                .thenReturn(List.of(channel(200L, "pushplus")));
-        when(rendererRegistry.resolve(any(NotificationTemplate.class)))
-                .thenReturn(new SmsMessageRenderer())
-                .thenReturn(new PushplusMessageRenderer());
+        when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
         when(channelRegistry.get("sms")).thenReturn(smsSender);
-        when(channelRegistry.get("pushplus")).thenReturn(pushplusSender);
         when(contactService.resolveReceiversByChannel(anyList(), eq("sms"), any()))
                 .thenReturn(List.of("19900000009"));
-        when(contactService.resolveReceiversByChannel(anyList(), eq("pushplus"), any()))
-                .thenReturn(List.of());
         when(smsSender.send(any(SendRequest.class))).thenReturn(
                 SendResult.builder().success(true).costTime(2L).build());
-        when(pushplusSender.send(any(SendRequest.class))).thenReturn(
-                SendResult.builder().success(true).costTime(3L).build());
 
         List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
 
-        assertEquals(2, logs.size());
+        assertEquals(1, logs.size());
         assertEquals(1, logs.get(0).getSuccess());
-        assertEquals(1, logs.get(1).getSuccess());
         verify(smsSender, times(1)).send(any(SendRequest.class));
-        verify(pushplusSender, times(1)).send(any(SendRequest.class));
         // A1：场景链路模板行透传，不得再按实例类型二次查询模板
         verify(templateResolver, never()).resolve(anyLong(), anyString(), anyString(), any());
     }
 
     @Test
     void dispatchBySceneNoTemplateWritesFailLogAndNeverCallsSender() {
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of());
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(null);
 
         List<NotificationLog> logs = service.dispatchByScene(ctx(), contacts());
 
@@ -330,7 +317,7 @@ class MessageDispatchServiceTest {
         NotificationTemplate t = smsTemplate();
         t.setChannelId(100L);
         t.setNeedsConfig(1);
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(t));
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(t);
         when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
                 .thenReturn(List.of(channel(100L, "sms")));
 
@@ -347,7 +334,7 @@ class MessageDispatchServiceTest {
     void dispatchDirectUsesExplicitReceiversWithoutContactService() {
         NotificationTemplate t = smsTemplate();
         t.setChannelId(100L);
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of(t));
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(t);
         when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
                 .thenReturn(List.of(channel(100L, "sms")));
         when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
@@ -367,7 +354,7 @@ class MessageDispatchServiceTest {
 
     @Test
     void dispatchDirectNoTemplateWritesFailLogAndNeverCallsSender() {
-        when(templateMapper.selectBySceneBoundChannels(TENANT_ID, SCENE)).thenReturn(List.of());
+        when(templateMapper.selectSceneTemplate(TENANT_ID, SCENE)).thenReturn(null);
 
         List<NotificationLog> logs = service.dispatchDirect(ctx(), List.of("13800138000"));
 

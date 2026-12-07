@@ -8,7 +8,9 @@ import com.netsight.common.core.PageResult;
 import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
+import com.netsight.modules.alert.entity.MessageScene;
 import com.netsight.modules.alert.entity.NotificationRule;
+import com.netsight.modules.alert.mapper.MessageSceneMapper;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +22,7 @@ import java.util.Map;
 
 /**
  * 通知路由规则服务（自动发送策略）
- * 管理员按业务场景配置：事件类型 → 触发条件 → 接收人策略 → 通道列表 → 模板
+ * 管理员按业务场景配置：事件类型 → 触发条件 → 接收人策略 → 绑定场景编码
  * 事件中心按 event_type 匹配启用的规则完成路由
  */
 @Slf4j
@@ -29,12 +31,13 @@ import java.util.Map;
 public class NotificationRuleService {
 
     private final NotificationRuleMapper ruleMapper;
+    private final MessageSceneMapper sceneMapper;
     private final ObjectMapper objectMapper;
 
     /**
      * 分页查询规则（租户隔离）
      */
-    public PageResult<NotificationRule> pageRule(long pageNum, long pageSize, String ruleName, String eventType, Integer enabled) {
+    public PageResult<NotificationRule> pageRule(long pageNum, long pageSize, String ruleName, String eventType, Integer enabled, Long tenantId) {
         Page<NotificationRule> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationRule> wrapper = new LambdaQueryWrapper<NotificationRule>()
                 .like(StringUtils.hasText(ruleName), NotificationRule::getRuleName, ruleName)
@@ -42,6 +45,8 @@ public class NotificationRuleService {
                 .eq(enabled != null, NotificationRule::getEnabled, enabled);
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(NotificationRule::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(NotificationRule::getTenantId, tenantId);
         }
         wrapper.orderByDesc(NotificationRule::getId);
         Page<NotificationRule> result = ruleMapper.selectPage(page, wrapper);
@@ -55,6 +60,8 @@ public class NotificationRuleService {
         if (rule.getTenantId() == null) {
             rule.setTenantId(SecurityUtils.getTenantId());
         }
+        validateScene(rule.getSceneCode());
+        validateDuplicateEnabled(rule.getTenantId(), rule.getEventType(), null);
         if (rule.getEnabled() == null) {
             rule.setEnabled(1);
         }
@@ -70,6 +77,9 @@ public class NotificationRuleService {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "规则不存在");
         }
         checkTenantPermission(exist.getTenantId());
+        validateScene(rule.getSceneCode());
+        validateDuplicateEnabled(rule.getTenantId() != null ? rule.getTenantId() : exist.getTenantId(),
+                rule.getEventType(), rule.getId());
         // 【加固】强制租户一致：updateById 时即使请求体带 tenantId 也不允许改归属
         rule.setTenantId(exist.getTenantId());
         ruleMapper.updateById(rule);
@@ -95,42 +105,6 @@ public class NotificationRuleService {
                 .eq(NotificationRule::getEnabled, 1)
                 .eq(NotificationRule::getTenantId, tenantId)
                 .orderByDesc(NotificationRule::getId));
-    }
-
-    /**
-     * 解析通道列表 JSON → List<Long>（渠道实例 ID）
-     * 兼容旧数据：字符串元素尝试按数字解析
-     */
-    public List<Long> parseChannels(NotificationRule rule) {
-        try {
-            List<Object> raw = objectMapper.readValue(rule.getChannelsJson(), new TypeReference<List<Object>>() {});
-            List<Long> ids = new java.util.ArrayList<>();
-            for (Object o : raw) {
-                if (o instanceof Number n) ids.add(n.longValue());
-                else if (o instanceof String s && s.matches("\\d+")) ids.add(Long.valueOf(s));
-            }
-            return ids;
-        } catch (Exception e) {
-            return List.of();
-        }
-    }
-
-    /**
-     * 解析接收人策略 JSON → 手机号列表（旧格式兼容：{"type":"fixed","receivers":["手机号"]}）
-     */
-    public List<String> parseReceivers(NotificationRule rule) {
-        try {
-            Map<String, Object> strategy = objectMapper.readValue(rule.getReceiverStrategyJson(),
-                    new TypeReference<>() {
-                    });
-            Object receivers = strategy.get("receivers");
-            if (receivers instanceof List<?> list) {
-                return list.stream().map(String::valueOf).toList();
-            }
-            return List.of();
-        } catch (Exception e) {
-            return List.of();
-        }
     }
 
     /**
@@ -178,6 +152,36 @@ public class NotificationRuleService {
             });
         } catch (Exception e) {
             return Map.of();
+        }
+    }
+
+    /**
+     * 场景编码校验：非空，且场景字典存在、启用。
+     */
+    private void validateScene(String sceneCode) {
+        if (!StringUtils.hasText(sceneCode)) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "场景编码不能为空");
+        }
+        MessageScene scene = sceneMapper.selectById(sceneCode);
+        if (scene == null || scene.getEnabled() == null || scene.getEnabled() != 1) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "场景不存在或已停用: " + sceneCode);
+        }
+    }
+
+    /**
+     * 重复启用校验：同租户同事件类型不允许存在另一条启用规则；update 时排除自身。
+     */
+    private void validateDuplicateEnabled(Long tenantId, String eventType, Long excludeId) {
+        LambdaQueryWrapper<NotificationRule> wrapper = new LambdaQueryWrapper<NotificationRule>()
+                .eq(NotificationRule::getTenantId, tenantId)
+                .eq(NotificationRule::getEventType, eventType)
+                .eq(NotificationRule::getEnabled, 1);
+        if (excludeId != null) {
+            wrapper.ne(NotificationRule::getId, excludeId);
+        }
+        Long count = ruleMapper.selectCount(wrapper);
+        if (count != null && count > 0) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "该事件类型已存在启用规则");
         }
     }
 

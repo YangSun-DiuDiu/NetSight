@@ -33,8 +33,9 @@ public class NotificationContactController {
                                                   @RequestParam(defaultValue = "10") long pageSize,
                                                   @RequestParam(required = false) String name,
                                                   @RequestParam(required = false) String mobile,
-                                                  @RequestParam(required = false) Integer status) {
-        return R.ok(contactService.pageContact(pageNum, pageSize, name, mobile, status));
+                                                  @RequestParam(required = false) Integer status,
+                                                  @RequestParam(required = false) Long tenantId) {
+        return R.ok(contactService.pageContact(pageNum, pageSize, name, mobile, status, tenantId));
     }
 
     /**

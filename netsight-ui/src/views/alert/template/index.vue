@@ -10,6 +10,11 @@
           <el-option v-for="t in channelTypeOptions" :key="t.value" :label="t.label" :value="t.value" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -33,7 +38,14 @@
       <el-table-column label="模板名称" width="220" align="left">
         <template slot-scope="scope">
           <div class="tpl-name">{{ scope.row.templateName }}</div>
-          <div class="tpl-meta">{{ groupCount(scope.row.templateCode) > 1 ? '模板组 · ' + groupCount(scope.row.templateCode) + ' 个通道' : '独立模板' }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="绑定通道" width="215" align="left">
@@ -90,7 +102,7 @@
                 <el-input v-model="templateForm.templateCode" :disabled="!!templateForm.id" class="code-input" placeholder="如 tpl_order_dispatch">
                   <el-button v-if="!!templateForm.id" slot="append" icon="el-icon-document-copy" @click="copyCode">复制</el-button>
                 </el-input>
-                <div class="field-tip">编码相同的模板自动归为一组，创建后不可修改</div>
+                <div class="field-tip">场景编码即模板编码，同一租户下每个场景仅保留一份模板，创建后不可修改</div>
               </el-form-item>
             </el-col>
           </el-row>
@@ -301,11 +313,13 @@
 import { listTemplate, addTemplate, updateTemplate, delTemplate, listTemplateScenes, listTemplateVariables, previewTemplate } from '@/api/alert/template'
 import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
+import tenantColumn from '@/mixins/tenantColumn'
 import { groupVariables, isRequired, extractPlaceholders, renderTemplateLocally, buildSampleVars, FALLBACK_VARIABLES } from '@/utils/messageVars'
 
 export default {
   name: 'AlertTemplate',
   components: { Pagination },
+  mixins: [tenantColumn],
   data() {
     return {
       loading: false,
@@ -318,7 +332,8 @@ export default {
         pageNum: 1,
         pageSize: 10,
         templateName: undefined,
-        channelType: undefined
+        channelType: undefined,
+        tenantId: undefined
       },
       channelTypeOptions: [
         { value: 'aliyun_sms', label: '阿里云短信' },
@@ -736,22 +751,10 @@ export default {
         this.$modal.msgSuccess('删除成功')
       }).catch(() => {})
     },
-    groupCount(code) {
-      if (!code) return 1
-      return this.templateList.filter(r => r.templateCode === code).length
-    },
     instanceName(row) {
       if (!row.channelId) return ''
       const ch = this.channelInstanceList.find(c => c.id === row.channelId)
       return ch ? ch.channelName : ''
-    },
-    channelLabel(row) {
-      // 优先显示绑定的具体通道实例名，否则显示类型名
-      if (row.channelId) {
-        const ch = this.channelInstanceList.find(c => c.id === row.channelId)
-        if (ch) return this.channelTypeName(ch.channelType) + ' · ' + ch.channelName
-      }
-      return this.channelTypeName(row.channelType)
     },
     channelTypeName(t) {
       const o = this.channelTypeOptions.find(x => x.value === t)
@@ -783,11 +786,6 @@ export default {
         } catch (e) { return 0 }
       }
       return extractPlaceholders(row.content).length
-    },
-    channelTagType(t) {
-      if (t === 'pushplus' || t === 'serverchan') return 'warning'
-      if (t === 'aliyun_sms' || t === 'tencent_sms' || t === 'sms') return 'danger'
-      return 'success'
     }
   }
 }
@@ -819,11 +817,6 @@ export default {
   font-size: 13.5px;
   font-weight: 500;
   color: #1F2937;
-}
-.tpl-meta {
-  font-size: 12px;
-  color: #98A1B0;
-  margin-top: 3px;
 }
 .channel-cell {
   display: inline-flex;

@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 
 /**
  * 通知路由规则（自动发送策略）
- * 管理员配置：事件类型 → 触发条件 → 接收人策略 → 通道列表 → 消息模板
+ * 管理员配置：事件类型 → 触发条件 → 接收人策略 → 绑定场景编码
  * 事件中心按 event_type 匹配规则，实现业务与通道解耦
  */
 @Data
@@ -27,14 +27,11 @@ public class NotificationRule extends BaseEntity {
     /** 触发条件表达式 JSON（如 {"severity":"critical"}，空=全部匹配） */
     private String conditionJson;
 
-    /** 接收人策略 JSON（如 {"type":"fixed","receivers":["138xxxx"]}） */
+    /** 接收人策略 JSON（如 {"type":"fixed","contactIds":[1,2]}） */
     private String receiverStrategyJson;
 
-    /** 通道列表 JSON 数组（如 ["sms","wechat"]） */
-    private String channelsJson;
-
-    /** 关联消息模板ID */
-    private Long templateId;
+    /** 绑定的消息场景编码（message_scene.scene_code） */
+    private String sceneCode;
 
     /** 是否启用：1启用/0停用 */
     private Integer enabled;

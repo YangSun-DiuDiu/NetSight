@@ -24,6 +24,11 @@
           <el-option label="失败" value="failed" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -40,6 +45,14 @@
     <!-- 事件列表 -->
     <el-table border v-loading="loading" :data="eventList">
       <el-table-column label="ID" prop="id" width="70" align="center" />
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="事件类型" width="140" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="eventTypeTag(scope.row.eventType)">{{ eventTypeText(scope.row.eventType) }}</el-tag>
@@ -97,7 +110,7 @@
           <div class="tip-text">短信/公众号按所选联系人发送；仅推送(PushPlus)可不选（按租户 Token 群发）。</div>
         </el-form-item>
         <el-form-item label="通知通道" prop="channels">
-          <el-select v-model="manualForm.channels" multiple filterable placeholder="选择通知渠道实例（可多选）" style="width: 100%">
+          <el-select v-model="manualForm.channels" filterable placeholder="选择通知渠道实例（单选）" style="width: 100%">
             <el-option v-for="ch in channelOptions" :key="ch.id" :label="ch.channelName + '（' + channelTypeName(ch.channelType) + '）'" :value="ch.id" />
           </el-select>
         </el-form-item>
@@ -135,10 +148,12 @@ import { listEvent, manualSend } from '@/api/alert/event'
 import { contactOptions } from '@/api/alert/contact'
 import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'AlertEvent',
   components: { Pagination },
+  mixins: [tenantColumn],
   data() {
     return {
       loading: false,
@@ -150,7 +165,8 @@ export default {
         pageSize: 10,
         eventType: undefined,
         severity: undefined,
-        status: undefined
+        status: undefined,
+        tenantId: undefined
       },
       eventTypeOptions: [
         { value: 'device_offline', label: '设备离线' },
@@ -171,11 +187,11 @@ export default {
       manualForm: {
         content: '',
         contactIds: [],
-        channels: []
+        channels: undefined
       },
       manualRules: {
         content: [{ required: true, message: '通知内容不能为空', trigger: 'blur' }],
-        channels: [{ required: true, type: 'array', message: '至少选择一个通道', trigger: 'change' }]
+        channels: [{ required: true, message: '请选择通知渠道实例', trigger: 'change' }]
       },
       detailOpen: false,
       detailRow: null
@@ -218,7 +234,7 @@ export default {
       this.handleQuery()
     },
     handleManual() {
-      this.manualForm = { content: '', contactIds: [], channels: [] }
+      this.manualForm = { content: '', contactIds: [], channels: undefined }
       this.manualOpen = true
       this.$nextTick(() => this.$refs.manualForm && this.$refs.manualForm.clearValidate())
     },
@@ -226,11 +242,8 @@ export default {
       this.$refs.manualForm.validate(valid => {
         if (!valid) return
         // 仅 pushplus 通道时允许不选联系人；否则必须选
-        const onlyPushplus = this.manualForm.channels.length > 0 &&
-          this.manualForm.channels.every(cid => {
-            const ch = this.channelOptions.find(o => o.id === cid)
-            return ch && ch.channelType === 'pushplus'
-          })
+        const selectedChannel = this.channelOptions.find(o => o.id === this.manualForm.channels)
+        const onlyPushplus = selectedChannel && selectedChannel.channelType === 'pushplus'
         if (!onlyPushplus && (!this.manualForm.contactIds || this.manualForm.contactIds.length === 0)) {
           this.$modal.msgError('请选择通知联系人（仅推送 PushPlus 通道时可不选）')
           return
@@ -240,7 +253,7 @@ export default {
           eventType: 'manual_notify',
           content: this.manualForm.content,
           contactIds: this.manualForm.contactIds || [],
-          channels: this.manualForm.channels
+          channels: this.manualForm.channels ? [this.manualForm.channels] : []
         }).then(() => {
           this.$modal.msgSuccess('通知已发送')
           this.manualOpen = false

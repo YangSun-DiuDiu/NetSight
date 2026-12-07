@@ -16,6 +16,11 @@
           <el-option label="停用" :value="0" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -32,6 +37,14 @@
     <!-- 规则列表 -->
     <el-table border v-loading="loading" :data="ruleList">
       <el-table-column label="规则名称" prop="ruleName" min-width="150"  align="center"/>
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="事件类型" width="120" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="eventTypeTag(scope.row.eventType)">{{ eventTypeText(scope.row.eventType) }}</el-tag>
@@ -41,10 +54,10 @@
         <template slot-scope="scope">{{ conditionText(scope.row.conditionJson) }}</template>
       </el-table-column>
       <el-table-column label="接收人" min-width="150" show-overflow-tooltip align="center">
-        <template slot-scope="scope">{{ contactIdsText(scope.row.receiverStrategyJson, scope.row.channelsJson) }}</template>
+        <template slot-scope="scope">{{ contactIdsText(scope.row.receiverStrategyJson) }}</template>
       </el-table-column>
-      <el-table-column label="消息模板" min-width="180" show-overflow-tooltip align="center">
-        <template slot-scope="scope">{{ templateName(scope.row.templateId) }}</template>
+      <el-table-column label="场景" min-width="150" show-overflow-tooltip align="center">
+        <template slot-scope="scope">{{ sceneText(scope.row) }}</template>
       </el-table-column>
       <el-table-column label="启用" width="80" align="center">
         <template slot-scope="scope">
@@ -73,7 +86,7 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="事件类型" prop="eventType">
-              <el-select v-model="ruleForm.eventType" placeholder="选择事件类型" style="width: 100%">
+              <el-select v-model="ruleForm.eventType" placeholder="选择事件类型" style="width: 100%" @change="onEventTypeChange">
                 <el-option v-for="dict in eventTypeOptions" :key="dict.value" :label="dict.label" :value="dict.value" />
               </el-select>
             </el-form-item>
@@ -90,11 +103,10 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="消息模板" prop="templateId">
-              <el-select v-model="ruleForm.templateId" placeholder="选择模板组" style="width: 100%">
-                <el-option v-for="tpl in templateOptions" :key="tpl.id" :label="tpl.templateName + '（' + channelTypeName(tpl.channelType) + '）'" :value="tpl.id" />
+            <el-form-item label="场景" prop="sceneCode">
+              <el-select v-model="ruleForm.sceneCode" placeholder="选择通知场景" style="width: 100%">
+                <el-option v-for="s in sceneList" :key="s.sceneCode" :label="s.sceneName" :value="s.sceneCode" />
               </el-select>
-              <div class="tip-text">通道由模板自带：同模板组下配置的多个通道实例将自动全部发送。</div>
             </el-form-item>
           </el-col>
         </el-row>
@@ -102,7 +114,7 @@
           <el-select v-model="ruleForm.contactIds" multiple filterable placeholder="选择通知联系人（短信/公众号按此发送）" style="width: 100%">
             <el-option v-for="c in contactOptions" :key="c.id" :label="c.name + '（' + (c.mobile || '未填手机号') + '）'" :value="c.id" />
           </el-select>
-          <div class="tip-text">推送(PushPlus)类通道可不选接收人（按租户 Token 自动推送所有关注者）。</div>
+          <div class="tip-text">选择通知联系人；留空时按场景渠道策略处理（推送类可按租户群发）。</div>
         </el-form-item>
         <el-form-item label="是否启用" prop="enabled">
           <el-radio-group v-model="ruleForm.enabled">
@@ -121,14 +133,15 @@
 
 <script>
 import { listRule, addRule, updateRule, delRule } from '@/api/alert/rule'
-import { listTemplateOptions } from '@/api/alert/template'
+import { listTemplateScenes } from '@/api/alert/template'
 import { contactOptions } from '@/api/alert/contact'
-import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'AlertRule',
   components: { Pagination },
+  mixins: [tenantColumn],
   data() {
     return {
       loading: false,
@@ -140,7 +153,8 @@ export default {
         pageSize: 10,
         ruleName: undefined,
         eventType: undefined,
-        enabled: undefined
+        enabled: undefined,
+        tenantId: undefined
       },
       eventTypeOptions: [
         { value: 'device_offline', label: '设备离线' },
@@ -152,9 +166,18 @@ export default {
         { value: 'stock_low', label: '库存预警' },
         { value: 'manual_notify', label: '手动通知' }
       ],
-      templateOptions: [],
+      eventSceneMap: {
+        device_offline: 'tpl_device_offline',
+        device_line_abnormal: 'tpl_device_line',
+        device_recovered: 'tpl_device_recovered',
+        device_cpu_high: 'tpl_device_cpu_high',
+        device_mem_high: 'tpl_device_mem_high',
+        order_dispatch: 'tpl_order_dispatch',
+        stock_low: 'tpl_stock_low',
+        manual_notify: 'tpl_manual'
+      },
+      sceneList: [],
       contactOptions: [],
-      channelOptions: [],
       open: false,
       submitLoading: false,
       conditionSeverity: undefined,
@@ -162,26 +185,23 @@ export default {
         id: undefined,
         ruleName: '',
         eventType: 'device_offline',
+        sceneCode: '',
         conditionJson: '{}',
         receiverStrategyJson: '',
-        channelsJson: '',
-        templateId: undefined,
         enabled: 1,
-        channels: [],
         contactIds: []
       },
       ruleRules: {
         ruleName: [{ required: true, message: '规则名称不能为空', trigger: 'blur' }],
         eventType: [{ required: true, message: '请选择事件类型', trigger: 'change' }],
-        templateId: [{ required: true, message: '请选择消息模板', trigger: 'change' }]
+        sceneCode: [{ required: true, message: '请选择通知场景', trigger: 'change' }]
       }
     }
   },
   created() {
     this.getList()
-    this.loadTemplates()
+    this.loadScenes()
     this.loadContacts()
-    this.loadChannels()
   },
   methods: {
     getList() {
@@ -192,19 +212,14 @@ export default {
         this.loading = false
       }).catch(() => { this.loading = false })
     },
-    loadTemplates() {
-      listTemplateOptions().then(list => {
-        this.templateOptions = list
+    loadScenes() {
+      listTemplateScenes().then(list => {
+        this.sceneList = list || []
       })
     },
     loadContacts() {
       contactOptions().then(list => {
         this.contactOptions = list || []
-      })
-    },
-    loadChannels() {
-      channelOptions().then(list => {
-        this.channelOptions = list || []
       })
     },
     handleQuery() {
@@ -225,9 +240,8 @@ export default {
       this.ruleForm.id = row.id
       this.ruleForm.ruleName = row.ruleName
       this.ruleForm.eventType = row.eventType
-      this.ruleForm.templateId = row.templateId
+      this.ruleForm.sceneCode = row.sceneCode
       this.ruleForm.enabled = row.enabled
-      this.ruleForm.channels = this.channels(row.channelsJson)
       this.ruleForm.contactIds = this.contactIds(row.receiverStrategyJson)
       try {
         const cond = JSON.parse(row.conditionJson || '{}')
@@ -240,32 +254,30 @@ export default {
     },
     reset() {
       this.ruleForm = {
-        id: undefined, ruleName: '', eventType: 'device_offline', conditionJson: '{}',
-        receiverStrategyJson: '', channelsJson: '', templateId: undefined,
-        enabled: 1, channels: [], contactIds: []
+        id: undefined, ruleName: '', eventType: 'device_offline', sceneCode: '',
+        conditionJson: '{}', receiverStrategyJson: '', enabled: 1, contactIds: []
       }
       this.conditionSeverity = undefined
     },
     submitForm() {
       this.$refs.ruleForm.validate(valid => {
         if (!valid) return
-        // 模板即通道：通道由模板自带。仅推送(PushPlus)类模板可不选接收人（按租户 token 群发）
-        const tpl = this.templateOptions.find(o => o.id === this.ruleForm.templateId)
-        const onlyPushplus = tpl && tpl.channelType === 'pushplus'
-        if (!onlyPushplus && (!this.ruleForm.contactIds || this.ruleForm.contactIds.length === 0)) {
-          this.$modal.msgError('请选择通知联系人（仅推送 PushPlus 模板时可不选）')
-          return
+        const payload = {
+          id: this.ruleForm.id,
+          ruleName: this.ruleForm.ruleName,
+          eventType: this.ruleForm.eventType,
+          sceneCode: this.ruleForm.sceneCode,
+          conditionJson: this.conditionSeverity
+            ? JSON.stringify({ severity: this.conditionSeverity })
+            : '{}',
+          receiverStrategyJson: JSON.stringify({
+            type: 'fixed',
+            contactIds: this.ruleForm.contactIds || []
+          }),
+          enabled: this.ruleForm.enabled
         }
-        this.ruleForm.conditionJson = this.conditionSeverity
-          ? JSON.stringify({ severity: this.conditionSeverity })
-          : '{}'
-        this.ruleForm.receiverStrategyJson = JSON.stringify({
-          type: 'fixed',
-          contactIds: this.ruleForm.contactIds || []
-        })
-        this.ruleForm.channelsJson = '[]'
         this.submitLoading = true
-        const request = this.ruleForm.id ? updateRule(this.ruleForm) : addRule(this.ruleForm)
+        const request = this.ruleForm.id ? updateRule(payload) : addRule(payload)
         request.then(() => {
           this.$modal.msgSuccess(this.ruleForm.id ? '修改成功' : '新增成功')
           this.open = false
@@ -288,53 +300,28 @@ export default {
         this.$modal.msgSuccess('删除成功')
       }).catch(() => {})
     },
-    channels(json) {
-      try { return JSON.parse(json || '[]') } catch (e) { return [] }
-    },
-    templateName(tid) {
-      const tpl = this.templateOptions.find(o => o.id === tid)
-      return tpl ? tpl.templateName : ('模板#' + tid)
-    },
-    channelName(cid) {
-      const ch = this.channelOptions.find(o => o.id === cid)
-      return ch ? ch.channelName : ('渠道#' + cid)
-    },
-    channelTypeName(t) {
-      const map = { aliyun_sms: '阿里云短信', tencent_sms: '腾讯云短信', dingtalk: '钉钉', wechat_work: '企业微信群', wechat_app: '企业微信应用', wechat: '微信公众号', feishu: '飞书', serverchan: 'Server酱', pushplus: 'PushPlus', email: '邮件', webhook: 'Webhook' }
-      return map[t] || t
-    },
-    channelTagType(cid) {
-      const ch = this.channelOptions.find(o => o.id === cid)
-      if (!ch) return 'info'
-      if (ch.channelType === 'pushplus') return 'warning'
-      if (ch.channelType === 'aliyun_sms' || ch.channelType === 'tencent_sms') return 'danger'
-      return 'success'
-    },
-    receivers(json) {
-      try {
-        const obj = JSON.parse(json || '{}')
-        return obj.receivers || []
-      } catch (e) { return [] }
-    },
     contactIds(json) {
       try {
         const obj = JSON.parse(json || '{}')
         return obj.contactIds || []
       } catch (e) { return [] }
     },
-    contactIdsText(json, channelsJson) {
-      const ids = this.contactIds(json)
-      if (ids.length === 0) {
-        // 无联系人：若仅 pushplus 显示"按租户群发"
-        const chs = this.channels(channelsJson)
-        if (chs.length > 0 && chs.every(cid => {
-          const ch = this.channelOptions.find(o => o.id === cid)
-          return ch && ch.channelType === 'pushplus'
-        })) {
-          return '按租户 PushPlus 群发'
-        }
-        return '-'
+    onEventTypeChange(eventType) {
+      const scene = this.eventSceneMap[eventType]
+      if (scene) this.ruleForm.sceneCode = scene
+    },
+    sceneText(row) {
+      if (!row) return '-'
+      if (row.sceneName) return row.sceneName
+      if (row.sceneCode) {
+        const s = this.sceneList.find(x => x.sceneCode === row.sceneCode)
+        return s ? s.sceneName : row.sceneCode
       }
+      return '-'
+    },
+    contactIdsText(json) {
+      const ids = this.contactIds(json)
+      if (ids.length === 0) return '-'
       const names = ids.map(id => {
         const c = this.contactOptions.find(o => o.id === id)
         return c ? c.name : ('联系人#' + id)

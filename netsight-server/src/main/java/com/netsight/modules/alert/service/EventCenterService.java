@@ -34,15 +34,14 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
  * 事件中心（事件驱动 + 规则路由）
- * 职责：事件统一接入入库 → 按 event_type 匹配路由规则 → 去重限流 → 路由到通知通道中心
- * 业务、事件、通道三层解耦：业务只上报事件，事件中心不关心通道实现，通道中心不关心事件来源
+ * 职责：事件统一接入入库 → 按 event_type 匹配路由规则 → 去重限流 → 统一派发服务按场景派发
+ * 业务、事件、消息模型三层解耦：业务只上报事件，事件中心不关心通道实现，派发服务不关心事件来源
  */
 @Slf4j
 @Service
@@ -61,41 +60,28 @@ public class EventCenterService {
     private static final Duration DEDUP_TTL = Duration.ofHours(24);
 
     /**
-     * 设备类事件 → 统一消息场景映射。
-     * 仅这五类事件由规则派发链路走 {@link MessageDispatchService} 场景派发；其余规则触发类型
-     * （stock_low、order_dispatch 等）仍保持旧 {@link NotificationChannelService#dispatch} 链路。
+     * 事件类型 → 统一消息场景映射。规则未显式绑定场景编码时按事件类型回退；
+     * 仍未识别的事件类型回退 {@code tpl_manual} 并记 warn 日志。
      */
-    private static final Map<String, String> SCENE_MAP = Map.of(
-            "device_offline", "tpl_device_offline",
-            "device_line_abnormal", "tpl_device_line",
-            "device_recovered", "tpl_device_recovered",
-            "device_cpu_high", "tpl_device_cpu_high",
-            "device_mem_high", "tpl_device_mem_high");
-
-    /**
-     * 手动发送事件类型 → 统一消息场景编码映射。手动入口（/alert/event/manual）已迁入统一派发链路，
-     * 按所选通道实例 ID 列表解析模板；未识别事件类型回退 {@code tpl_manual}。
-     */
-    private static final Map<String, String> MANUAL_SCENE_MAP = Map.ofEntries(
-            Map.entry("manual_notify", "tpl_manual"),
-            Map.entry("stock_low", "tpl_stock_low"),
-            Map.entry("order_dispatch", "tpl_order_dispatch"),
+    private static final Map<String, String> EVENT_SCENE_MAP = Map.ofEntries(
             Map.entry("device_offline", "tpl_device_offline"),
             Map.entry("device_line_abnormal", "tpl_device_line"),
             Map.entry("device_recovered", "tpl_device_recovered"),
             Map.entry("device_cpu_high", "tpl_device_cpu_high"),
-            Map.entry("device_mem_high", "tpl_device_mem_high"));
+            Map.entry("device_mem_high", "tpl_device_mem_high"),
+            Map.entry("stock_low", "tpl_stock_low"),
+            Map.entry("order_dispatch", "tpl_order_dispatch"),
+            Map.entry("manual_notify", "tpl_manual"));
 
     private final EventRecordMapper eventMapper;
     private final NotificationRuleService ruleService;
-    private final NotificationChannelService channelService;
     private final NotificationLogService logService;
     private final StringRedisTemplate redisTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final ObjectMapper objectMapper;
     private final SysTenantMapper tenantMapper;
     private final NotificationContactService contactService;
-    /** 统一消息派发服务：仅设备类事件场景使用，旧链路仍走 channelService。 */
+    /** 统一消息派发服务：规则触发与手动通知的唯一派发入口。 */
     private final MessageDispatchService dispatchService;
     /**
      * 自身代理（@Async 走 Spring AOP 代理，同类内部调用 this.asyncProcess() 会绕过代理导致同步执行）：
@@ -217,11 +203,9 @@ public class EventCenterService {
             // 2. 取最新一条规则执行发送（按配置）
             NotificationRule rule = matched.get(0);
             // 解析接收人：按联系人 ID 查联系人（异步线程无租户上下文，显式带事件租户防跨租户），
-            // 发送时由通道中心按通道分别解析 mobile/openid，pushplus 忽略接收人按租户 token 群发。
+            // 派发时由派发链路按通道分别解析 mobile/openid，pushplus 忽略接收人按租户 token 群发。
             List<Long> contactIds = ruleService.parseContactIds(rule);
             List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
-            // 模板即通道：自动通知由规则绑定的模板组决定通道，不再解析规则通道列表
-            Map<String, Object> vars = buildVars(event);
 
             // 3. 去重限流：同一 biz_id + event_type 窗口内只发送一次
             boolean deduped = false;
@@ -236,15 +220,10 @@ public class EventCenterService {
                 return;
             }
 
-            // 4. 路由分发：设备类事件走统一消息场景派发；其它事件类型保持旧模板即通道链路
-            String scene = SCENE_MAP.get(event.getEventType());
-            List<NotificationLog> logs;
-            if (scene != null) {
-                MessageContext ctx = buildMessageContext(event, scene);
-                logs = dispatchService.dispatchByScene(ctx, contacts);
-            } else {
-                logs = channelService.dispatch(event, rule, contacts, null, vars, null);
-            }
+            // 4. 路由分发：场景取值 规则 sceneCode → 事件类型映射表 → 回退 tpl_manual；统一走场景派发
+            String scene = resolveScene(rule.getSceneCode(), event.getEventType());
+            MessageContext ctx = buildMessageContext(event, scene);
+            List<NotificationLog> logs = dispatchService.dispatchByScene(ctx, contacts);
 
             // 5. 状态回写
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
@@ -282,7 +261,7 @@ public class EventCenterService {
         }
         try {
             List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
-            String scene = MANUAL_SCENE_MAP.getOrDefault(event.getEventType(), "tpl_manual");
+            String scene = EVENT_SCENE_MAP.getOrDefault(event.getEventType(), "tpl_manual");
             MessageContext ctx = buildManualContext(event, scene, content);
             List<NotificationLog> logs = dispatchService.dispatch(ctx, contacts, channels);
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
@@ -304,7 +283,7 @@ public class EventCenterService {
                 .severity(nullToEmpty(event.getSeverity()));
         Map<String, Object> vars = buildVars(event);
         vars.forEach((k, v) -> {
-            // device_location 仅是旧渲染链路的字面键备份，统一模型上下文只保留规范 snake_case（location）
+            // device_location 为存量模板字面键备份，统一模型上下文只保留规范 snake_case（location）
             if ("device_location".equals(k)) {
                 return;
             }
@@ -312,6 +291,21 @@ public class EventCenterService {
         });
         builder.put("content", content == null ? "" : content);
         return builder.build();
+    }
+
+    /**
+     * 场景取值：规则绑定 sceneCode 优先；缺失时按事件类型映射；仍未识别回退 tpl_manual 并记 warn。
+     */
+    private String resolveScene(String ruleSceneCode, String eventType) {
+        if (StringUtils.hasText(ruleSceneCode)) {
+            return ruleSceneCode;
+        }
+        String mapped = EVENT_SCENE_MAP.get(eventType);
+        if (mapped != null) {
+            return mapped;
+        }
+        log.warn("事件类型[{}]未识别场景映射，回退 tpl_manual", eventType);
+        return "tpl_manual";
     }
 
     /**
@@ -367,9 +361,7 @@ public class EventCenterService {
         vars.put("device_ip", nullToEmpty(event.getDeviceIp()));
         vars.put("device_type", nullToEmpty(event.getDeviceType()));
         vars.put("location", nullToEmpty(event.getLocation()));
-        // 下面这条仅为「未迁移的旧链路」保底：旧 NotificationChannelService 的正文渲染按字面 key 取值，
-        // 不做别名兜底，存量模板里的 {{device_location}} 需要真实键；统一模型链路由 MessageVars 别名兜底，
-        // buildMessageContext 组装上下文时会剔除该别名键，保证规范字典只留 snake_case。
+        // device_location 为存量模板字面键备份；统一模型上下文组装时会剔除该别名键，规范字典只留 snake_case。
         vars.put("device_location", nullToEmpty(event.getLocation()));
         vars.put("severity", nullToEmpty(event.getSeverity()));
         vars.put("event_type", nullToEmpty(event.getEventType()));
@@ -403,7 +395,7 @@ public class EventCenterService {
                 .severity(nullToEmpty(event.getSeverity()));
         Map<String, Object> vars = buildVars(event);
         vars.forEach((k, v) -> {
-            // device_location 仅是旧渲染链路的字面键备份，统一模型上下文只保留规范 snake_case（location）
+            // device_location 为存量模板字面键备份，统一模型上下文只保留规范 snake_case（location）
             if ("device_location".equals(k)) {
                 return;
             }
@@ -444,7 +436,7 @@ public class EventCenterService {
      * 分页查询事件（租户隔离）
      * 默认过滤掉 user_operation 类型的操作日志（操作日志单独在"操作日志"页面查看）
      */
-    public PageResult<EventRecord> pageEvent(long pageNum, long pageSize, String eventType, String severity, String status) {
+    public PageResult<EventRecord> pageEvent(long pageNum, long pageSize, String eventType, String severity, String status, Long tenantId) {
         Page<EventRecord> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<EventRecord> wrapper = new LambdaQueryWrapper<EventRecord>()
                 .eq(StringUtils.hasText(eventType), EventRecord::getEventType, eventType)
@@ -456,6 +448,8 @@ public class EventCenterService {
         }
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(EventRecord::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(EventRecord::getTenantId, tenantId);
         }
         wrapper.orderByDesc(EventRecord::getId);
         Page<EventRecord> result = eventMapper.selectPage(page, wrapper);
@@ -474,7 +468,7 @@ public class EventCenterService {
      * 分页查询操作日志（租户隔离）
      * 专门查询 event_type = 'user_operation' 的记录
      */
-    public PageResult<EventRecord> pageOperationLog(long pageNum, long pageSize, String keyword) {
+    public PageResult<EventRecord> pageOperationLog(long pageNum, long pageSize, String keyword, Long tenantId) {
         Page<EventRecord> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<EventRecord> wrapper = new LambdaQueryWrapper<EventRecord>()
                 .eq(EventRecord::getEventType, "user_operation");
@@ -486,6 +480,8 @@ public class EventCenterService {
         }
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(EventRecord::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(EventRecord::getTenantId, tenantId);
         }
         wrapper.orderByDesc(EventRecord::getId);
         Page<EventRecord> result = eventMapper.selectPage(page, wrapper);

@@ -16,6 +16,11 @@
           <el-option label="失败" :value="0" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -50,6 +55,14 @@
         <template slot-scope="scope">{{ scope.row.eventId || '-' }}</template>
       </el-table-column>
       <el-table-column label="事件类型" prop="eventType" width="130"  align="center"/>
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="匹配规则" prop="ruleName" min-width="130" show-overflow-tooltip align="center">
         <template slot-scope="scope">{{ scope.row.ruleName || '-' }}</template>
       </el-table-column>
@@ -85,10 +98,12 @@
 <script>
 import { listLog } from '@/api/alert/log'
 import Pagination from '@/components/Pagination'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'AlertLog',
   components: { Pagination },
+  mixins: [tenantColumn],
   data() {
     return {
       loading: false,
@@ -100,7 +115,8 @@ export default {
         pageSize: 10,
         eventType: undefined,
         channelType: undefined,
-        success: undefined
+        success: undefined,
+        tenantId: undefined
       },
       channelTypeOptions: [
         { value: 'aliyun_sms', label: '阿里云短信' },

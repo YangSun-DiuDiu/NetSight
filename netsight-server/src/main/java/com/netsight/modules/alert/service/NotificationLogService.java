@@ -27,7 +27,7 @@ public class NotificationLogService {
     /**
      * 分页查询发送日志（租户隔离）
      */
-    public PageResult<NotificationLog> pageLog(long pageNum, long pageSize, String eventType, String channelType, Integer success) {
+    public PageResult<NotificationLog> pageLog(long pageNum, long pageSize, String eventType, String channelType, Integer success, Long tenantId) {
         Page<NotificationLog> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationLog> wrapper = new LambdaQueryWrapper<NotificationLog>()
                 .like(StringUtils.hasText(eventType), NotificationLog::getEventType, eventType)
@@ -35,6 +35,8 @@ public class NotificationLogService {
                 .eq(success != null, NotificationLog::getSuccess, success);
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(NotificationLog::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            wrapper.eq(NotificationLog::getTenantId, tenantId);
         }
         wrapper.orderByDesc(NotificationLog::getId);
         Page<NotificationLog> result = logMapper.selectPage(page, wrapper);

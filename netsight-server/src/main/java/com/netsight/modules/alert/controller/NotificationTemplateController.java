@@ -37,17 +37,9 @@ public class NotificationTemplateController {
     public R<PageResult<NotificationTemplate>> list(@RequestParam(defaultValue = "1") long pageNum,
                                                     @RequestParam(defaultValue = "10") long pageSize,
                                                     @RequestParam(required = false) String templateName,
-                                                    @RequestParam(required = false) String channelType) {
-        return R.ok(templateService.pageTemplate(pageNum, pageSize, templateName, channelType));
-    }
-
-    /**
-     * 模板下拉（新增规则时选择模板用）
-     */
-    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:rule:list') or hasAuthority('alert:template:list')")
-    @GetMapping("/options")
-    public R<List<NotificationTemplate>> options(@RequestParam(required = false) String channelType) {
-        return R.ok(templateService.listOptions(channelType));
+                                                    @RequestParam(required = false) String channelType,
+                                                    @RequestParam(required = false) Long tenantId) {
+        return R.ok(templateService.pageTemplate(pageNum, pageSize, templateName, channelType, tenantId));
     }
 
     /**

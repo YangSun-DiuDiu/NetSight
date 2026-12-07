@@ -12,6 +12,11 @@
       <el-form-item label="实例名称" prop="channelName">
         <el-input v-model="queryParams.channelName" placeholder="请输入实例名称" clearable size="small" style="width: 180px" @keyup.enter.native="handleQuery" />
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -74,6 +79,14 @@
             <span v-if="missingRequired(scope.row).length" class="incomplete-tag">待补全</span>
           </div>
           <div class="ch-meta">{{ scope.row.remark || '未填写备注' }}</div>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
         </template>
       </el-table-column>
       <el-table-column label="渠道类型" width="210" align="left">
@@ -258,9 +271,11 @@
 
 <script>
 import { listChannel, channelOptions, getChannel, addChannel, updateChannel, delChannel, getChannelMeta, changeChannelStatus, testChannel } from '@/api/alert/channel'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'AlertChannel',
+  mixins: [tenantColumn],
   data() {
     return {
       loading: true,
@@ -278,7 +293,7 @@ export default {
         { label: '邮件', types: ['email'] },
         { label: '通用 Webhook', types: ['webhook'] }
       ],
-      queryParams: { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined },
+      queryParams: { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined, tenantId: undefined },
       open: false,
       showConfigJson: false,
       // 测试弹窗状态（target 仅前端内存保存，便于同一会话重复测试；不写库、不进 localStorage）
@@ -453,7 +468,7 @@ export default {
       this.showConfigJson = false
     },
     handleQuery() { this.queryParams.pageNum = 1; this.getList() },
-    resetQuery() { this.queryParams = { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined }; this.getList() },
+    resetQuery() { this.queryParams = { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined, tenantId: undefined }; this.getList() },
     handleAdd() {
       this.form = { id: undefined, channelType: undefined, channelName: undefined, enabled: 1, remark: undefined }
       this.formConfig = {}

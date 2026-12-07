@@ -14,6 +14,11 @@
           <el-option label="停用" :value="0" />
         </el-select>
       </el-form-item>
+      <el-form-item v-if="isSuperAdmin" label="租户" prop="tenantId">
+        <el-select v-model="queryParams.tenantId" placeholder="全部租户" clearable size="small" style="width: 180px">
+          <el-option v-for="t in tenantOptions" :key="t.id" :label="t.tenantName" :value="t.id" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" size="mini" @click="handleQuery">搜索</el-button>
         <el-button icon="el-icon-refresh" size="mini" @click="resetQuery">重置</el-button>
@@ -30,6 +35,14 @@
     <!-- 列表 -->
     <el-table border v-loading="loading" :data="list">
       <el-table-column label="姓名" prop="name" min-width="120"  align="center"/>
+      <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
+        <template slot-scope="scope">
+          <div class="tenant-cell">
+            <div class="tenant-name">{{ tenantLabel(scope.row.tenantId) }}</div>
+            <div class="tenant-id">ID:{{ scope.row.tenantId }}</div>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="手机号" prop="mobile" min-width="130" align="center" />
       <el-table-column label="微信openid" min-width="170" show-overflow-tooltip align="center">
         <template slot-scope="scope">
@@ -98,10 +111,12 @@
 import { listContact, addContact, updateContact, delContact, getWechatBindUrl, getWechatBindStatus, unbindWechat } from '@/api/alert/contact'
 import QRCode from 'qrcodejs2'
 import Pagination from '@/components/Pagination'
+import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
   name: 'AlertContact',
   components: { Pagination },
+  mixins: [tenantColumn],
   data() {
     return {
       loading: false,
@@ -113,7 +128,8 @@ export default {
         pageSize: 10,
         name: undefined,
         mobile: undefined,
-        status: undefined
+        status: undefined,
+        tenantId: undefined
       },
       open: false,
       submitLoading: false,

@@ -12,7 +12,7 @@ import com.netsight.framework.aspectj.Log;
 
 /**
  * 通知规则控制器（告警中心 - 通知规则/自动发送策略）
- * 管理员配置：事件类型 → 触发条件 → 接收人 → 通道 → 模板
+ * 管理员配置：事件类型 → 触发条件 → 接收人 → 绑定场景编码
  */
 @Slf4j
 @RestController
@@ -31,8 +31,9 @@ public class NotificationRuleController {
                                                 @RequestParam(defaultValue = "10") long pageSize,
                                                 @RequestParam(required = false) String ruleName,
                                                 @RequestParam(required = false) String eventType,
-                                                @RequestParam(required = false) Integer enabled) {
-        return R.ok(ruleService.pageRule(pageNum, pageSize, ruleName, eventType, enabled));
+                                                @RequestParam(required = false) Integer enabled,
+                                                @RequestParam(required = false) Long tenantId) {
+        return R.ok(ruleService.pageRule(pageNum, pageSize, ruleName, eventType, enabled, tenantId));
     }
 
     /**

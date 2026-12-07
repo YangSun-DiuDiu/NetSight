@@ -32,7 +32,8 @@ public class NotificationLogController {
                                                @RequestParam(defaultValue = "10") long pageSize,
                                                @RequestParam(required = false) String eventType,
                                                @RequestParam(required = false) String channelType,
-                                               @RequestParam(required = false) Integer success) {
-        return R.ok(logService.pageLog(pageNum, pageSize, eventType, channelType, success));
+                                               @RequestParam(required = false) Integer success,
+                                               @RequestParam(required = false) Long tenantId) {
+        return R.ok(logService.pageLog(pageNum, pageSize, eventType, channelType, success, tenantId));
     }
 }

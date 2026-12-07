@@ -1,6 +1,8 @@
 import request from '@/utils/request'
 
-// 通知路由规则（自动发送策略，NetSight 第 4 周）
+// 通知路由规则（自动发送策略）
+// 提交口径：ruleName / eventType / sceneCode / conditionJson / receiverStrategyJson / enabled；
+// 规则不再绑定模板行（templateId）与渠道列表（channelsJson）。
 
 // 规则分页查询
 export function listRule(query) {

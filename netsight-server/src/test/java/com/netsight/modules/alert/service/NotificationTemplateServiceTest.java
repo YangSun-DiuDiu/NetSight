@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -106,6 +107,18 @@ class NotificationTemplateServiceTest {
     }
 
     @Test
+    void rejectsDuplicateSceneInSameTenant() {
+        NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
+        when(templateMapper.selectCount(any())).thenReturn(1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addTemplate(template));
+
+        assertEquals("该场景在当前租户下已存在模板", exception.getMessage());
+        verify(templateMapper, never()).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
     void rejectsChannelOfAnotherTenantOnAdd() {
         NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
         doThrow(new ServiceException("绑定的通道不存在、未启用或不属于当前租户"))
@@ -144,6 +157,66 @@ class NotificationTemplateServiceTest {
 
         assertEquals(7L, update.getTenantId());
         verify(notifyChannelService).assertChannelUsable(20L, 7L);
+        verify(templateMapper).updateById(update);
+    }
+
+    @Test
+    void updateRejectsSceneOccupiedByAnotherTemplateInSameTenant() {
+        LoginUser user = new LoginUser();
+        user.setTenantId(7L);
+        user.setIsSuperAdmin(false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(43L);
+        exist.setTenantId(7L);
+        exist.setChannelType("wechat");
+        exist.setChannelId(7L);
+        exist.setTemplateCode("tpl_device_offline");
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(templateMapper.selectCount(any())).thenReturn(1L);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(43L);
+        update.setChannelType("wechat");
+        update.setChannelId(7L);
+        update.setTemplateCode("tpl_order_dispatch");
+        update.setContent(VALID_WECHAT_CONTENT);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.updateTemplate(update));
+
+        assertEquals("该场景在当前租户下已存在模板", exception.getMessage());
+        verify(templateMapper, never()).updateById(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void updateAllowsKeepingOwnSceneCode() {
+        LoginUser user = new LoginUser();
+        user.setTenantId(7L);
+        user.setIsSuperAdmin(false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(43L);
+        exist.setTenantId(7L);
+        exist.setChannelType("wechat");
+        exist.setChannelId(7L);
+        exist.setTemplateCode("tpl_device_offline");
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(43L);
+        update.setChannelType("wechat");
+        update.setChannelId(7L);
+        update.setTemplateCode("tpl_device_offline");
+        update.setContent(VALID_WECHAT_CONTENT);
+
+        service.updateTemplate(update);
+
         verify(templateMapper).updateById(update);
     }
 }

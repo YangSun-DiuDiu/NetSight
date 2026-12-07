@@ -160,10 +160,15 @@ public class NotifyChannelService {
         return result;
     }
 
-    public PageResult<NotifyChannel> page(long pageNum, long pageSize, String channelType, String channelName) {
+    public PageResult<NotifyChannel> page(long pageNum, long pageSize, String channelType, String channelName, Long tenantId) {
         LambdaQueryWrapper<NotifyChannel> w = new LambdaQueryWrapper<>();
         if (channelType != null && !channelType.isBlank()) w.eq(NotifyChannel::getChannelType, channelType);
         if (channelName != null && !channelName.isBlank()) w.like(NotifyChannel::getChannelName, channelName);
+        if (!SecurityUtils.isSuperAdmin()) {
+            w.eq(NotifyChannel::getTenantId, SecurityUtils.getTenantId());
+        } else if (tenantId != null) {
+            w.eq(NotifyChannel::getTenantId, tenantId);
+        }
         w.orderByDesc(NotifyChannel::getId);
         Page<NotifyChannel> page = channelMapper.selectPage(new Page<>(pageNum, pageSize), w);
         // 列表不返回密钥明文

@@ -479,11 +479,21 @@ export default {
     handleUpdate(row) {
       getChannel(row.id).then(data => {
         this.form = { id: data.id, channelType: data.channelType, channelName: data.channelName, enabled: data.enabled, remark: data.remark }
-        try { this.formConfig = data.configJson ? JSON.parse(data.configJson) : {} } catch (e) { this.formConfig = {} }
+        let cfg = {}
+        try { cfg = data.configJson ? JSON.parse(data.configJson) : {} } catch (e) { cfg = {} }
+        // 短信模板号/变量名已收口到注册表，编辑回显不暴露存量遗留键
+        this.formConfig = this.stripLegacySmsKeys(data.channelType, cfg)
         this.showConfigJson = false
         this.open = true
         this.$nextTick(() => { this.$refs.form && this.$refs.form.clearValidate() })
       })
+    },
+    /* 短信渠道遗留的模板号/变量名键不再进入表单与提交报文；微信 templateId 保留不动 */
+    stripLegacySmsKeys(channelType, cfg) {
+      if (channelType !== 'aliyun_sms' && channelType !== 'tencent_sms') return { ...(cfg || {}) }
+      const out = { ...(cfg || {}) }
+      ;['templateCode', 'templateId', 'templateVarNames'].forEach(k => delete out[k])
+      return out
     },
     submitForm() {
       this.$refs.form.validate(valid => {
@@ -494,7 +504,7 @@ export default {
           channelName: this.form.channelName,
           enabled: this.form.enabled,
           remark: this.form.remark,
-          configJson: JSON.stringify(this.formConfig || {})
+          configJson: JSON.stringify(this.stripLegacySmsKeys(this.form.channelType, this.formConfig))
         }
         this.submitLoading = true
         const req = payload.id ? updateChannel(payload) : addChannel(payload)

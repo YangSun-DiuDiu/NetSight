@@ -101,4 +101,9 @@ public final class SmsTemplateRegistry {
         }
         return Optional.ofNullable(SCENE_MAP.get(sceneCode));
     }
+
+    /** 供字典覆盖层使用：返回条目有序占位符；未登记场景返回空列表。 */
+    public static List<SmsVar> varsOf(String sceneCode) {
+        return resolve(sceneCode).map(Entry::vars).orElse(List.of());
+    }
 }

@@ -3,7 +3,6 @@ package com.netsight.modules.alert.message.render;
 import cn.hutool.core.util.StrUtil;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.message.MessageContext;
-import com.netsight.modules.alert.message.MessageVars;
 import com.netsight.modules.alert.message.SmsTemplateRegistry;
 import com.netsight.modules.alert.message.SmsTemplateRegistry.Entry;
 import com.netsight.modules.alert.message.SmsTemplateRegistry.SmsVar;
@@ -20,8 +19,8 @@ import java.util.Map;
  * 上下文是跨模块超集：只组装当前模板条目声明的占位符，超集中其余键不进下发参数；缺失键取值空串，不存 null。
  * <ul>
  *     <li>必填变量为空 → 阻断并报缺失变量；可选变量为空 → 不放入 paramMap；</li>
- *     <li>注册表条目未登记的场景，占位符回落存量通道配置 {@code templateVarNames}（仅过渡兼容）；</li>
- *     <li>模板号优先注册表固定值，为空时回落通道实例配置（存量兼容，稳定后清理）。</li>
+ *     <li>占位符清单只取自注册表条目，不再从通道配置推导变量名；</li>
+ *     <li>模板号优先注册表固定值，为空时回落通道实例配置（存量过渡，阶段二删除该回落）。</li>
  * </ul>
  */
 @Component
@@ -45,7 +44,7 @@ public class SmsMessageRenderer implements MessageRenderer {
             throw new MessageRenderException("短信签名(signName)未配置");
         }
 
-        List<SmsVar> vars = entry != null ? entry.vars() : legacyVars(channelConfig);
+        List<SmsVar> vars = entry != null ? entry.vars() : List.of();
         Map<String, String> resolved = new LinkedHashMap<>();
         List<String> missingVars = new ArrayList<>();
         for (SmsVar var : vars) {
@@ -83,23 +82,6 @@ public class SmsMessageRenderer implements MessageRenderer {
             return entry.templateCode();
         }
         return text(channelConfig == null ? null : channelConfig.get("templateCode"));
-    }
-
-    /** 未登记场景的过渡回落：按通道配置 templateVarNames（小驼峰逗号分隔）推导占位符，均按可选处理。 */
-    private static List<SmsVar> legacyVars(Map<String, Object> channelConfig) {
-        List<SmsVar> out = new ArrayList<>();
-        String varNames = text(channelConfig == null ? null : channelConfig.get("templateVarNames"));
-        if (StrUtil.isBlank(varNames)) {
-            return out;
-        }
-        for (String name : varNames.split(",")) {
-            String provider = name.trim();
-            if (provider.isEmpty()) {
-                continue;
-            }
-            out.add(new SmsVar(provider, MessageVars.camelToSnake(provider), false));
-        }
-        return out;
     }
 
     private static String text(Object v) {

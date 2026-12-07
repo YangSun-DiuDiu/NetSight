@@ -60,8 +60,6 @@ public class NotifyChannelService {
                     field("accessKeyId", "AccessKey ID", "text", true),
                     field("accessKeySecret", "AccessKey Secret", "password", true),
                     field("signName", "短信签名", "text", true),
-                    field("templateCode", "模板 CODE", "text", true),
-                    field("templateVarNames", "模板变量名", "text", false, "系统支持的变量：code（验证码）、deviceName（设备名）、deviceIp（设备IP）、deviceType（设备类型）、time（时间）、location（位置）、tenantName（租户名）、severity（级别）。多个用英文逗号分隔。留空默认 code。"),
                     field("endpoint", "Endpoint", "text", false)
             )),
             meta("tencent_sms", "腾讯云短信", List.of(
@@ -69,7 +67,6 @@ public class NotifyChannelService {
                     field("secretId", "SecretId", "password", true),
                     field("secretKey", "SecretKey", "password", true),
                     field("signName", "短信签名", "text", true),
-                    field("templateId", "模板 ID", "text", true),
                     field("region", "地域", "text", false)
             )),
             meta("dingtalk", "钉钉群机器人", List.of(

@@ -95,6 +95,22 @@ class RendererTest {
                 () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
     }
 
+    @Test
+    void smsRendererIgnoresLegacyVarNamesForUnregisteredScene() {
+        MessageContext ctx = MessageContext.builder("tpl_unknown_scene", 1L, "X")
+                .put("device_name", "交换机").build();
+        Map<String, Object> cfg = Map.of("templateCode", "SMS_X", "signName", "思刊",
+                "templateVarNames", "deviceName,deviceIp");
+
+        RenderedMessage msg = new SmsMessageRenderer()
+                .render(ctx, template("sms", "x", "{}"), cfg);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> param = (Map<String, Object>) msg.getPayload().get("paramMap");
+        // 注册表未登记场景不再从通道 templateVarNames 推导占位符，下发参数为空
+        assertTrue(param.isEmpty());
+    }
+
     // ---------- 微信 ----------
 
     @Test

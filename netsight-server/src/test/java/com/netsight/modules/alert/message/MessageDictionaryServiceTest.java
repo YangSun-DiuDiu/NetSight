@@ -55,27 +55,53 @@ class MessageDictionaryServiceTest {
     }
 
     @Test
-    void variablesMergedPublicGroupSceneWithDeduplication() {
+    void registryOverlayDrivesVarsOrderAndRequiredForSmsScene() {
         MessageScene scene = new MessageScene();
         scene.setSceneCode(SCENE);
         scene.setVarGroup("device");
         when(sceneMapper.selectById(SCENE)).thenReturn(scene);
 
+        // DB 字典：device_name 带示例/说明用于回填；severity 为 DB 独有变量，注册表未声明应被排除
         MessageVariable publicVar = var("device_name", "*", 1);
-        MessageVariable groupDuplicate = var("device_name", "device", 2);
+        publicVar.setExample("核心交换机-1F");
+        publicVar.setDescription("设备名称");
+        publicVar.setVarType("string");
         MessageVariable groupVar = var("location", "device", 1);
         MessageVariable sceneVar = var("device_ip", SCENE, 1);
-        // 三次查询：公共 → 变量组 → 场景编码本身
+        MessageVariable dbOnly = var("severity", SCENE, 9);
         when(variableMapper.selectList(any()))
                 .thenReturn(List.of(publicVar))
-                .thenReturn(List.of(groupDuplicate, groupVar))
-                .thenReturn(List.of(sceneVar));
+                .thenReturn(List.of(groupVar))
+                .thenReturn(List.of(sceneVar, dbOnly));
 
         List<MessageVariable> result = service.listVariables(SCENE);
 
         List<String> names = result.stream().map(MessageVariable::getVarName).toList();
-        // 同名 device_name 保留公共先出现者；顺序：公共 → 组 → 场景
-        assertEquals(List.of("device_name", "location", "device_ip"), names);
+        // 顺序、变量集合以注册表条目为准；DB 独有 severity 不展示
+        assertEquals(List.of("device_name", "device_ip", "time", "location", "tenant_name"), names);
+        // 必填标记以注册表为准
+        assertEquals(1, result.get(0).getRequired());
+        assertEquals(1, result.get(1).getRequired());
+        assertEquals(1, result.get(2).getRequired());
+        assertEquals(0, result.get(3).getRequired());
+        assertEquals(0, result.get(4).getRequired());
+        // DB 示例/说明/类型回填到注册表骨架变量
+        assertEquals("核心交换机-1F", result.get(0).getExample());
+        assertEquals("设备名称", result.get(0).getDescription());
+        assertEquals("string", result.get(0).getVarType());
+        assertTrue(result.stream().allMatch(v -> "registry".equals(v.getSourceOf())));
+    }
+
+    @Test
+    void variablesMergedFromDbForUnregisteredScene() {
+        when(sceneMapper.selectById("tpl_wechat_demo")).thenReturn(null);
+        MessageVariable publicVar = var("scene_title", "*", 1);
+        when(variableMapper.selectList(any())).thenReturn(List.of(publicVar));
+
+        List<MessageVariable> result = service.listVariables("tpl_wechat_demo");
+
+        assertEquals(List.of("scene_title"),
+                result.stream().map(MessageVariable::getVarName).toList());
     }
 
     @Test

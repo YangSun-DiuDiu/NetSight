@@ -22,6 +22,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -198,6 +199,25 @@ class NotifyChannelServiceTest {
         List<Map<String, String>> fields = (List<Map<String, String>>) wechatMeta.get("fields");
 
         assertEquals(0, fields.stream().filter(f -> "mockMode".equals(f.get("key"))).count());
+    }
+
+    @Test
+    void smsMetaDoesNotExposeProviderTemplateCodeOrVarNames() {
+        Map<String, Object> aliyun = service.listChannelMeta().stream()
+                .filter(m -> "aliyun_sms".equals(m.get("type"))).findFirst().orElseThrow();
+        Map<String, Object> tencent = service.listChannelMeta().stream()
+                .filter(m -> "tencent_sms".equals(m.get("type"))).findFirst().orElseThrow();
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> aliyunFields = (List<Map<String, String>>) aliyun.get("fields");
+        @SuppressWarnings("unchecked")
+        List<Map<String, String>> tencentFields = (List<Map<String, String>>) tencent.get("fields");
+
+        assertTrue(aliyunFields.stream().noneMatch(f -> "templateCode".equals(f.get("key"))));
+        assertTrue(aliyunFields.stream().noneMatch(f -> "templateVarNames".equals(f.get("key"))));
+        assertTrue(tencentFields.stream().noneMatch(f -> "templateId".equals(f.get("key"))));
+        // 签名与凭据字段保留
+        assertTrue(aliyunFields.stream().anyMatch(f -> "signName".equals(f.get("key"))));
+        assertTrue(tencentFields.stream().anyMatch(f -> "signName".equals(f.get("key"))));
     }
 
     // ==================== 渠道连通性测试：显式测试目标 ====================

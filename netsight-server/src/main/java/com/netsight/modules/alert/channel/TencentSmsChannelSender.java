@@ -13,7 +13,8 @@ import java.util.Map;
 
 /**
  * 腾讯云短信通道（channelType = tencent_sms）
- * config_json: {secretId, secretKey, sdkAppId, signName, templateId, region(默认ap-guangzhou)}
+ * config_json: {secretId, secretKey, sdkAppId, signName, region(默认ap-guangzhou)}；
+ * config.templateId 仅存量过渡回落，阶段二删除。
  * 接收人：request.receiverList（手机号，+86 前缀由模板侧处理）
  */
 @Slf4j
@@ -36,7 +37,7 @@ public class TencentSmsChannelSender implements NotificationChannelSender {
             String skey = (String) cfg.get("secretKey");
             String appId = (String) cfg.get("sdkAppId");
             String sign = (String) cfg.get("signName");
-            String tplId = String.valueOf(cfg.getOrDefault("templateId", ""));
+            String tplId = resolveTemplateId(request.getPayload(), cfg);
             String region = (String) cfg.getOrDefault("region", "ap-guangzhou");
 
             if (!StringUtils.hasText(sid) || !StringUtils.hasText(skey)
@@ -57,8 +58,8 @@ public class TencentSmsChannelSender implements NotificationChannelSender {
             req.setSignName(sign);
             req.setTemplateId(tplId);
             req.setPhoneNumberSet(request.getReceiverList().toArray(new String[0]));
-            // 模板参数：把 contentVars 值按顺序传入（腾讯云要求数组）
-            req.setTemplateParamSet(buildParamArray(request));
+            // 模板参数：取统一 payload.paramMap 的有序值（腾讯云要求数组）
+            req.setTemplateParamSet(resolveParamArray(request));
 
             SendSmsResponse resp = client.SendSms(req);
             if (resp.getSendStatusSet() != null && resp.getSendStatusSet().length > 0) {
@@ -76,20 +77,35 @@ public class TencentSmsChannelSender implements NotificationChannelSender {
     }
 
     /**
-     * 模板参数：优先取统一 payload.paramMap（注册表条目声明的有序占位符），按声明顺序入数组；
-     * payload 缺失时防御性回落 contentVars 值（旧链路残留）。
+     * 模板号：优先取统一渲染产物 payload（providerTemplateCode / templateCode），
+     * 缺失才回落通道实例 config.templateId（存量过渡，阶段二删除该回落）。
+     * 包级可见，仅供单元测试断言。
      */
-    private String[] buildParamArray(SendRequest request) {
+    String resolveTemplateId(Map<String, Object> payload, Map<String, Object> cfg) {
+        String tpl = payload != null ? firstText(payload.get("providerTemplateCode"), payload.get("templateCode")) : null;
+        if (!StringUtils.hasText(tpl) && cfg != null) {
+            Object fallback = cfg.get("templateId");
+            tpl = fallback == null ? "" : String.valueOf(fallback);
+        }
+        return tpl == null ? "" : tpl;
+    }
+
+    /** 模板参数：只取统一 payload.paramMap 的有序值；payload 缺失时为空数组。包级可见，仅供测试断言。 */
+    String[] resolveParamArray(SendRequest request) {
         Map<String, Object> payload = request.getPayload();
         if (payload != null && payload.get("paramMap") instanceof Map<?, ?> paramMap && !paramMap.isEmpty()) {
             return paramMap.values().stream()
                     .map(v -> v == null ? "" : String.valueOf(v))
                     .toArray(String[]::new);
         }
-        if (request.getContentVars() == null || request.getContentVars().isEmpty()) {
-            return new String[0];
+        return new String[0];
+    }
+
+    private static String firstText(Object primary, Object fallback) {
+        if (primary != null && StringUtils.hasText(String.valueOf(primary))) {
+            return String.valueOf(primary);
         }
-        return request.getContentVars().values().stream().map(String::valueOf).toArray(String[]::new);
+        return fallback == null ? null : String.valueOf(fallback);
     }
 
     @Override

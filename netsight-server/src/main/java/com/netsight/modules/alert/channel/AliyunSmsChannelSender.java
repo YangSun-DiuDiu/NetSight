@@ -12,12 +12,12 @@ import java.util.Map;
 
 /**
  * 阿里云短信通道（channelType = aliyun_sms）
- * config_json: {accessKeyId, accessKeySecret, signName, templateCode,
- * regionId(默认cn-hangzhou)}
+ * config_json: {accessKeyId, accessKeySecret, signName, regionId(默认cn-hangzhou)}；
+ * config.templateCode 仅存量过渡回落，阶段二删除。
  * 接收人：request.receiverList（手机号，逗号分隔）
  *
  * <p>统一模型路径：模板号/签名/参数全部取自渲染产物 payload，paramMap 已是「供应商变量名 → 值」映射，
- * 不再做小驼峰→下划线推导；签名缺失时回落通道实例 config.signName，模板号缺失时回落 config.templateCode。
+ * 不再做小驼峰→下划线推导；签名缺失时回落通道实例 config.signName，模板号缺失时过渡回落 config.templateCode。
  */
 @Slf4j
 @Component

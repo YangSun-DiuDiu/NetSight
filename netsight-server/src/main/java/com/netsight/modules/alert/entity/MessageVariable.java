@@ -1,6 +1,7 @@
 package com.netsight.modules.alert.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -42,4 +43,8 @@ public class MessageVariable {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+
+    /** 非持久化：变量来源标记（registry=短信注册表派生；dict=字典库），仅用于前端展示区分。 */
+    @TableField(exist = false)
+    private String sourceOf;
 }

@@ -52,9 +52,15 @@ public class MessageDictionaryService {
     }
 
     /**
-     * 变量字典合并：公共 '*' → 场景变量组 → 场景编码本身；同名变量保留先出现者，组内按 sortNo 升序。
+     * 变量字典：注册表已登记的短信场景以注册表条目为骨架（变量名 / 必填 / 顺序权威），
+     * DB 字典仅按 varName 回填示例 / 说明 / 类型等展示元数据，注册表未声明的 DB 变量不展示；
+     * 未登记场景维持 DB 合并口径：公共 '*' → 场景变量组 → 场景编码本身，按 varName 去重保序、sortNo 升序。
      */
     public List<MessageVariable> listVariables(String sceneCode) {
+        List<SmsTemplateRegistry.SmsVar> registryVars = SmsTemplateRegistry.varsOf(sceneCode);
+        if (!registryVars.isEmpty()) {
+            return overlayRegistry(registryVars, loadDbVariables(sceneCode), resolveGroupCode(sceneCode));
+        }
         List<MessageVariable> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         collect(variableMapper.selectList(publicVariablesWrapper()), out, seen);
@@ -66,6 +72,65 @@ public class MessageDictionaryService {
             collect(variableMapper.selectList(variablesWrapper(sceneCode)), out, seen);
         }
         return out;
+    }
+
+    /** 注册表覆盖层：条目变量为骨架，DB 按 varName 回填展示元数据；未回填的归到场景变量组桶。 */
+    private List<MessageVariable> overlayRegistry(List<SmsTemplateRegistry.SmsVar> registryVars,
+                                                  Map<String, MessageVariable> dbByName, String groupCode) {
+        List<MessageVariable> out = new ArrayList<>();
+        int sortNo = 1;
+        for (SmsTemplateRegistry.SmsVar var : registryVars) {
+            MessageVariable skeleton = new MessageVariable();
+            skeleton.setVarName(var.source());
+            skeleton.setRequired(var.required() ? 1 : 0);
+            skeleton.setSortNo(sortNo++);
+            skeleton.setSourceOf("registry");
+            MessageVariable db = dbByName.get(var.source());
+            if (db != null) {
+                skeleton.setSceneCode(db.getSceneCode());
+                skeleton.setExample(db.getExample());
+                skeleton.setDescription(db.getDescription());
+                skeleton.setVarType(db.getVarType());
+            } else {
+                skeleton.setSceneCode(groupCode);
+            }
+            out.add(skeleton);
+        }
+        return out;
+    }
+
+    /** 场景所属变量组编码；无场景或未配组时回退场景编码本身。 */
+    private String resolveGroupCode(String sceneCode) {
+        if (!StringUtils.hasText(sceneCode)) {
+            return sceneCode;
+        }
+        MessageScene scene = sceneMapper.selectById(sceneCode);
+        if (scene != null && StringUtils.hasText(scene.getVarGroup())) {
+            return scene.getVarGroup();
+        }
+        return sceneCode;
+    }
+
+    /** 加载 DB 字典候选（公共 → 变量组 → 场景编码），按 varName 保留先出现者，供覆盖层回填。 */
+    private Map<String, MessageVariable> loadDbVariables(String sceneCode) {
+        Map<String, MessageVariable> byName = new LinkedHashMap<>();
+        collectInto(publicVariablesWrapper(), byName);
+        if (StringUtils.hasText(sceneCode)) {
+            MessageScene scene = sceneMapper.selectById(sceneCode);
+            if (scene != null && StringUtils.hasText(scene.getVarGroup())) {
+                collectInto(variablesWrapper(scene.getVarGroup()), byName);
+            }
+            collectInto(variablesWrapper(sceneCode), byName);
+        }
+        return byName;
+    }
+
+    private void collectInto(LambdaQueryWrapper<MessageVariable> wrapper, Map<String, MessageVariable> byName) {
+        variableMapper.selectList(wrapper).forEach(v -> {
+            if (v.getVarName() != null) {
+                byName.putIfAbsent(v.getVarName(), v);
+            }
+        });
     }
 
     /**

@@ -94,11 +94,16 @@ public interface NotificationTemplateMapper extends BaseMapper<NotificationTempl
     List<NotificationTemplate> selectEnabledByScene(@Param("tenantId") Long tenantId,
                                                     @Param("sceneCode") String sceneCode);
 
-    /** 统计同场景同渠道类型的启用模板行数（应用层唯一性校验，排除自身；excludeId 传 0 表示新增）。 */
+    /**
+     * 统计同场景同渠道类型下已绑定通道实例的启用模板行数（应用层唯一性校验，排除自身）。
+     * 统计口径与 selectSceneTemplate/selectBySceneAndChannel 一致：channel_id IS NOT NULL。
+     * excludeId 新增传 0，编辑传当前模板自身 id；为 null 时按 0 处理，避免 id &lt;&gt; NULL 恒为 UNKNOWN。
+     */
     @InterceptorIgnore(tenantLine = "true")
     @Select("SELECT COUNT(1) FROM notification_template WHERE tenant_id = #{tenantId} " +
             "AND template_code = #{templateCode} AND channel_type = #{channelType} " +
-            "AND enabled = 1 AND del_flag = 0 AND id <> #{excludeId}")
+            "AND channel_id IS NOT NULL AND enabled = 1 AND del_flag = 0 " +
+            "AND id <> IFNULL(#{excludeId}, 0)")
     long countEnabledSameSceneType(@Param("tenantId") Long tenantId,
                                    @Param("templateCode") String templateCode,
                                    @Param("channelType") String channelType,

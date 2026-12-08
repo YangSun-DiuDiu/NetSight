@@ -33,6 +33,9 @@ public class NotificationRule extends BaseEntity {
     /** 绑定的消息场景编码（message_scene.scene_code） */
     private String sceneCode;
 
+    /** 绑定的模板渠道类型（与 notification_template.channel_type 精确匹配，如 aliyun_sms/wechat/pushplus） */
+    private String channelType;
+
     /** 是否启用：1启用/0停用 */
     private Integer enabled;
 }

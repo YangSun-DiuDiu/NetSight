@@ -38,6 +38,12 @@ public class NotificationTemplate extends BaseEntity {
     /** 通道私有渲染参数 JSON（短信模板号+paramMap、微信 fields+templateId 等） */
     private String renderSpecJson;
 
+    /** 模板变量定义 JSON（短信权威）：[{source,provider,varType,required,example,description,sort}] */
+    private String variablesJson;
+
+    /** 接收人策略 JSON：fixed 联系人组 / tenant_broadcast 租户群发 / dynamic 调用方传入 */
+    private String receiverStrategyJson;
+
     /** 渲染版本：1=旧逻辑（Legacy），2=统一模型 */
     private Integer specVersion;
 

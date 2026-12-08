@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.util.List;
+
 @Mapper
 public interface NotificationTemplateMapper extends BaseMapper<NotificationTemplate> {
 
@@ -71,4 +73,34 @@ public interface NotificationTemplateMapper extends BaseMapper<NotificationTempl
             " SELECT #{newTenantId}, template_code, template_name, channel_type, content, enabled, 0, NOW(), NOW()" +
             " FROM notification_template WHERE tenant_id = 1 AND del_flag = 0")
     int copyTemplatesFromDefault(@Param("newTenantId") Long newTenantId);
+
+    /**
+     * 按场景 + 渠道类型定位唯一启用模板行（规则链路 / 直派兜底）。
+     * 同 (tenant,template_code,channel_type) 启用行由应用层唯一性保证唯一；ORDER BY id 兜底。
+     */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT * FROM notification_template WHERE tenant_id = #{tenantId} " +
+            "AND template_code = #{sceneCode} AND channel_type = #{channelType} " +
+            "AND channel_id IS NOT NULL AND enabled = 1 AND del_flag = 0 ORDER BY id ASC LIMIT 1")
+    NotificationTemplate selectBySceneAndChannel(@Param("tenantId") Long tenantId,
+                                                @Param("sceneCode") String sceneCode,
+                                                @Param("channelType") String channelType);
+
+    /** 列出租户某场景下全部启用且绑定实例的模板行（业务类型字典接口 / 直派选行用）。 */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT * FROM notification_template WHERE tenant_id = #{tenantId} " +
+            "AND template_code = #{sceneCode} AND channel_id IS NOT NULL " +
+            "AND enabled = 1 AND del_flag = 0 ORDER BY id ASC")
+    List<NotificationTemplate> selectEnabledByScene(@Param("tenantId") Long tenantId,
+                                                    @Param("sceneCode") String sceneCode);
+
+    /** 统计同场景同渠道类型的启用模板行数（应用层唯一性校验，排除自身；excludeId 传 0 表示新增）。 */
+    @InterceptorIgnore(tenantLine = "true")
+    @Select("SELECT COUNT(1) FROM notification_template WHERE tenant_id = #{tenantId} " +
+            "AND template_code = #{templateCode} AND channel_type = #{channelType} " +
+            "AND enabled = 1 AND del_flag = 0 AND id <> #{excludeId}")
+    long countEnabledSameSceneType(@Param("tenantId") Long tenantId,
+                                   @Param("templateCode") String templateCode,
+                                   @Param("channelType") String channelType,
+                                   @Param("excludeId") Long excludeId);
 }

@@ -1,35 +1,35 @@
-# 消息通知模块极简改造方案 v6（渠道 / 模板 / 规则三骨架 + 两类通知）
+# 消息通知模块极简改造方案 v6.1（渠道 / 模板 / 规则三骨架 + 两类通知）
 
-- 文档日期：2026-12-09
+- 文档日期：2026-12-09（v6.1 按用户 2026-12-09 决策修订）
 - 分支：`feature/wechat-mp-full-support`
 - 基线提交：`8ee0d47`（v5 Task1 两个本地未 push 提交 `84a92e5`、`8ee0d47` 之上）
-- 文档状态：**待用户审阅**（brainstorming 架构设计阶段；审阅通过后转 `writing-plans` 出实施计划，定稿前不写实现代码）
+- 文档状态：**决策已确认，待转 `writing-plans` 出实施计划**（brainstorming 架构设计阶段；计划批准前不写实现代码）
 - 取代关系：本方案取代 v5《消息通知三模块职责重划方案-v5-20261208.md》及其 17 Task 计划（v5 文档、计划、`.superpowers/sdd/2026-12-08-notify-responsibility-v5/` 全部保留为历史，不删除、不回滚 git 历史）。
 
 ---
 
-## 0. 决策状态（重要：4 个澄清问题未收到选择，本方案按推荐默认设计）
+## 0. 决策记录（2026-12-09 用户已拍板）
 
-本轮澄清卡片 120 秒未获应答，按交互规则以**推荐默认值**继续。以下 8 项决策在审阅时可逐条推翻；推翻后仅需调整对应章节与迁移脚本，不影响整体骨架。
+| 编号 | 决策点 | 最终结论 |
+|---|---|---|
+| **D1** | 命中规则后渠道发送语义 | **1:1:1 单渠道模型（用户拍板，不做 fan-out）**：**一个模板只绑定一个渠道实例；一个规则只绑定一个模板**。设备离线事件命中规则后，经「规则 → 模板 → 渠道实例」链路**只发送一次**；短信/微信/PushPlus 三族是模板可选的渠道类型，一个规则在同一时刻只走其中一个。 |
+| D2 | 「设备离线通知」事件范围 | **网络设备离线 `device_offline` + 边缘网关离线 `gateway_offline` 合并**为同一业务类型，共用模板与规则；外线异常/CPU/内存/库存等通知全删。 |
+| D3 | 点检任务通知 `InspectionNotifier`（在途任务 #170） | **删除**：删 Notifier 及 `InspectionService` 两处调用；点检任务本体（#168/#169/#171-174）不受影响，#170 取消。 |
+| D4 | 短信供应商范围 | **仅保留阿里云短信 `aliyun_sms`**（115 生产与登录验证码均走它，渠道实例 id=3）；删除腾讯云 Sender/meta/种子。 |
+| D5 | 模板编码与日志列命名 | **去掉 `tpl_` 前缀**：`template_code` 取值改为 `device_offline/order_dispatch/login_code`；`notification_log.scene_code` 列改名 `biz_type` 并同步历史值。 |
+| D6 | 渠道后台定时健康检查 `healthCheck`（每 5 分钟，写 `health_status/last_check_time`） | **保留**：它不发消息、不是手动测试，属于渠道实例运维状态。 |
+| **D7** | 派单通知触发点 | **自动指派不发通知（用户拍板）**：删除离线自动建单后自动指派的 afterCommit 通知块（`WorkOrderService:301-325`）；**仅人工派单**（`WorkOrderService:504-518`）发派单通知。自动指派动作本身（轮询分配维修人、回填姓名/时间/状态）保留。 |
+| D8 | v5 未 push 提交 `84a92e5/8ee0d47` | **不回滚历史**，v6 直接在其上裁剪/改写；v5 引入的 `NotificationBusinessType` 等被新注册表取代。 |
 
-| 编号 | 决策点 | 本方案默认 | 备选 |
-|---|---|---|---|
-| D1 | 命中规则后多渠道发送语义 | **fan-out 并行**：该业务类型下所有「已绑定实例且启用」的模板行各发一次，配了哪几个渠道就发哪几个；规则不选渠道 | B：规则指定唯一渠道实例（沿用当前 `selectSceneTemplate ... LIMIT 1` 的 1:1:1 行为，规则增加渠道字段） |
-| D2 | 「设备离线通知」事件范围 | **网络设备离线 `device_offline` + 边缘网关离线 `gateway_offline` 合并**为同一业务类型，共用模板与规则；外线异常/CPU/内存/库存等通知全删 | B：仅 `device_offline`，`gateway_offline` 只入库不通知；C：再保留 `device_line_abnormal` |
-| D3 | 点检任务通知 `InspectionNotifier`（在途任务 #170） | **删除**：删 Notifier 及 `InspectionService` 两处调用；点检任务本体（#168/#169/#171-174）不受影响，#170 取消 | 保留为第三类业务通知 |
-| D4 | 短信供应商范围 | **仅保留阿里云短信 `aliyun_sms`**（115 生产与登录验证码均走它，渠道实例 id=3）；删除腾讯云 Sender/meta/种子 | 阿里云 + 腾讯云并存为短信族两个供应商 |
-| D5 | 模板编码与日志列命名 | **去掉 `tpl_` 前缀**：`template_code` 取值改为 `device_offline/order_dispatch/login_code`；`notification_log.scene_code` 列改名 `biz_type` 并同步历史值 | 保守：保留 `tpl_xxx` 编码值与列名，仅删除 scene 字典表和前端场景选择器 |
-| D6 | 渠道后台定时健康检查 `healthCheck`（每 5 分钟，写 `health_status/last_check_time`） | **保留**：它不发消息、不是手动测试，属于渠道实例运维状态 | 一并删除 |
-| D7 | 派单通知触发点 | **保留两个 afterCommit 入口**：人工派单（`WorkOrderService:513`）与离线自动建单后的自动指派（`WorkOrderService:308`），二者都是「派单动作」 | 仅人工派单发，自动指派不发 |
-| D8 | v5 未 push 提交 `84a92e5/8ee0d47` | **不回滚历史**，v6 直接在其上裁剪/改写；v5 引入的 `NotificationBusinessType` 等被新注册表取代 | 回滚两个提交后重做（不推荐，会丢失 review 记录） |
-
-另有 5 个不单独提问、按默认处理的口径：
+补充口径（默认处理，审阅时未被推翻）：
 
 1. 设备恢复事件（`device_recovered/gateway_recovered`）保留 webhook/事件接入与「清 24h 去重键」副作用，但**不发通知**（恢复后再次离线可立即通知）。
 2. `user_operation` 审计事件（`OperLogAspect`）与操作日志页保留，**只记录、不参与通知**。
 3. 模板预览接口 `POST /alert/template/preview` 保留（只渲染、不发送）。
 4. 微信公众号 OAuth 登录/绑定链路（`WechatOAuthService` 等）完整保留，依赖 `wechat` 类型渠道实例，与通知发送解耦。
 5. 登录验证码 `RealSmsCodeSender` 走 `dispatchDirect` 保留，属系统内部链路，不进规则、不进事件中心。
+
+> D1 已知限制（用户明确选择，记录在案）：同一租户同一业务类型在同一时刻只有一个启用模板、一个渠道；若要换渠道（如短信改微信），在模板管理中改绑渠道实例即可，规则绑定的模板行不变。不支持一次事件同时多渠道群发；如未来需要，再在规则上扩展多模板绑定，当前不预留复杂结构。
 
 ---
 
@@ -44,7 +44,7 @@
 
 渠道仍分三种类型：**短信、微信、PushPlus**。
 
-> 说明：原则 2 中「派单通知是手动触发的」按业务语义理解为——派单通知由**派单动作**（人工派单/系统自动指派）触发，而不是由事件中心的规则自动匹配触发；它与「手动发送通知」（管理员在事件中心自由填写内容、选渠道、选联系人的通用群发）是两个完全不同的功能，后者删除、前者保留。
+> 说明：原则 2 中「派单通知是手动触发的」按业务语义理解为——派单通知由**人工派单动作**触发（D7 已明确自动指派不发），而不是由事件中心的规则自动匹配触发；它与「手动发送通知」（管理员在事件中心自由填写内容、选渠道、选联系人的通用群发）是两个完全不同的功能，后者删除、前者保留。
 
 ---
 
@@ -62,17 +62,19 @@
 
 - 表 `message_scene`（10 个种子场景：`tpl_login_code/tpl_device_offline/tpl_device_line/tpl_device_recovered/tpl_device_cpu_high/tpl_device_mem_high/tpl_order_dispatch/tpl_inspection_dispatch/tpl_stock_low/tpl_manual`）、`message_variable`（`*`/变量组/场景三级变量字典），建表于 `netsight-upgrade-v1.4.0-unified-message-model.sql`（40-152 行），并在 `MybatisPlusConfig`（35-36 行）配置租户白名单。
 - `notification_template`：`template_code=tpl_xxx` 场景码；v1.4.1 基线种子 10 场景 × 3 渠道族（aliyun_sms/wechat/pushplus）共 30 行 `tenant_id=0`；v5 Task1 实体新增 `variablesJson/receiverStrategyJson`（**DDL 未执行，库中无此二列**）。
-- `NotificationTemplateMapper`：`selectSceneTemplate`（24-29 行，`channel_id IS NOT NULL ... LIMIT 1`，当前一个事件实际只走一个渠道实例）、`selectBySceneAndChannel`（81-87 行）、`selectEnabledByScene`（90-95 行，列同场景全部绑定行）、`selectOverrideByChannelId/selectOverrideDefault/selectBaseline`、`copyTemplatesFromDefault`（70-75 行，新租户复制租户 1 模板）、`countEnabledSameSceneType`（102-110 行）。
-- `NotificationTemplateService.addTemplate/updateTemplate`（63-112 行）唯一性校验为 **(tenantId, templateCode)**，即同租户同编码只能有一行——**与 D1 fan-out 需要的「同业务 × 三渠道族三行」冲突，必须改为 (tenantId, templateCode, channelType)**。
+- `NotificationTemplateMapper`：`selectSceneTemplate`（24-29 行，`channel_id IS NOT NULL ... LIMIT 1`，当前一个事件实际只走一个渠道实例）、`selectBySceneAndChannel`（81-87 行）、`selectEnabledByScene`（90-95 行，列同场景全部绑定行）、`selectOverrideByChannelId/selectOverrideDefault/selectBaseline`、`copyTemplatesFromDefault`（70-75 行，新租户复制租户 1 模板）、`countEnabledSameSceneType`（102-110 行，v5 Task1 新增）。
+- `NotificationTemplateService.addTemplate/updateTemplate`（63-112 行）唯一性校验为 **(tenantId, templateCode)**：同租户同编码至多一行；新增模板强制 `channelId` 非空（64-66、91-93 行）并 `assertChannelUsable`。**v6 保持该唯一性与「一行绑一个渠道实例」不变（D1）**。
 - `MessageTemplateResolver`：租户覆盖行优先、`tenant_id=0` 基线兜底合并，逻辑保留，参数 `sceneCode` 改名 `bizType`。
 - `MessageDictionaryService`：`listScenes/listVariables/preview`；`SmsTemplateRegistry`（86-95 行）硬编码 10 个 `tpl_*` 场景的短信变量骨架。
 - 接口：`NotificationTemplateController` `GET /scenes`（82-85）、`GET /variables`（91-94）、`POST /preview`（99-103）。
 
-### 2.3 规则层
+### 2.3 规则层（含历史列变迁，D1 关键事实）
 
-- 表 `notification_rule` 建于 `netsight-upgrade-v1.1.3.sql:41`，原始列含 `condition_json`（46 行）、`channels_json`、`template_id`（历史遗留，实体已不映射）；`scene_code` 由 `netsight-upgrade-v1.4.3-notify-1to1.sql:23-29` 加入；v5 实体新增 `channelType`（**DDL 未执行**）。
-- 实体 `NotificationRule` 现字段：`tenantId/ruleName/eventType/conditionJson/receiverStrategyJson/sceneCode/channelType(v5未建列)/enabled`。
-- `NotificationRuleService`：`addRule/updateRule`（59-86 行，含 `validateScene` 查字典、`validateDuplicateEnabled` 同租户同事件仅一条启用）、`parseContactIds`（114-141）、`parseCondition`（146-156）、`validateScene`（161-169）。
+- 表 `notification_rule` 建于 `netsight-upgrade-v1.1.3.sql:41`，原始列含 `condition_json`（46 行）、`channels_json`（48 行）、`template_id`（49 行，关联模板 ID）。
+- `scene_code` 由 `netsight-upgrade-v1.4.3-notify-1to1.sql:23-29` 加入；**同文件 190-192 行已物理 DROP `template_id` 与 `channels_json`**（v1.4.3 收口为「规则只绑 scene_code」）。即：115 现网库中 `template_id` 列大概率已不存在，v6 需**重新加回**。
+- v5 实体新增 `channelType`（**DDL 未执行**）。
+- 实体 `NotificationRule` 现字段：`tenantId/ruleName/eventType/conditionJson/receiverStrategyJson/sceneCode/channelType(v5未建列)/enabled`；**无 `templateId`**。
+- `NotificationRuleService`：`addRule/updateRule`（59-86 行，含 `validateScene` 查 `MessageSceneMapper`、`validateDuplicateEnabled` 同租户同事件仅一条启用）、`parseContactIds`（114-141）、`parseCondition`（146-156）、`validateScene`（161-169）；构造注入 `NotificationRuleMapper + MessageSceneMapper + ObjectMapper`。
 - 前端 `rule/index.vue`：事件类型下拉（8-10、88-90 行，`eventTypeOptions` 159 行）、级别条件（97-98 行）、场景选择器（106-108 行）、`onEventTypeChange` 自动带场景（310-311 行）、`sceneText`（313-319 行）。
 
 ### 2.4 派发层与事件中心
@@ -97,7 +99,7 @@
 | `EdgeGatewayService.sendGatewayEvent`（295-312 行，调用点 261 行） | `gateway_recovered` | 保留事件接入，仅清去重键 |
 | `OperLogAspect`（常量 40 行、receiveEvent 114 行） | `user_operation` | 保留入库（操作日志页数据源），不匹配规则、不发送 |
 | `SparePartService.checkLowStockAndNotify`（232-278 行，调用 272 行） | `stock_low` | **删除通知方法与调用**；库存出入库业务保留 |
-| `WorkOrderNotifier.notifyRepairer`（40-86 行，`tpl_order_dispatch`，`dispatchByScene` 81 行） | 派单 | 保留，改走 `dispatchByBizType`；调用点 `WorkOrderService:308`（离线自动建单自动派单 afterCommit）、`:513`（人工派单） |
+| `WorkOrderNotifier.notifyRepairer`（40-86 行，`tpl_order_dispatch`，`dispatchByScene` 81 行） | 派单 | 保留，改走 `dispatchByBizType`；**仅人工派单调用**（`WorkOrderService:513`）；自动指派调用块（`:301-325`）按 D7 删除 |
 | `InspectionNotifier.notifyTaskGenerated`（41-83 行，`tpl_inspection_dispatch`） | 点检任务 | D3 默认**整体删除**，调用点 `InspectionService:261,268` 同步删除 |
 | `RealSmsCodeSender:66` | 登录验证码 `dispatchDirect` | 保留（鉴权链路，不可动） |
 
@@ -108,24 +110,32 @@
 - 渠道测试：权限点 `alert:channel:test` 菜单 id=145（`netsight-upgrade-v1.2.8.sql:43`，后端实际复用 `alert:channel:edit`，该菜单为历史遗留）。
 - 规则页、模板页、渠道页、事件页、日志页的具体裁剪点见第 7 节。
 
-### 2.7 测试现状（受影响 12 个测试文件）
+### 2.7 测试现状（受影响 12+ 个测试文件）
 
-`InspectionNotifierTest`、`InspectionServiceRepairTest/MergeTest/ApprovalTest`、`EventCenterServiceReceiveEventTest`、`NotifyChannelServiceTest`、`NotificationRuleServiceTest`、`MessageDictionaryServiceTest`、`MessageContextTest`、`MessageContextFactoryTest`、`RendererTest`、`NotificationBusinessTypeTest`（v5 Task1 新增枚举测试）。
+`InspectionNotifierTest`、`InspectionServiceRepairTest/MergeTest/ApprovalTest`、`EventCenterServiceReceiveEventTest`、`NotifyChannelServiceTest`、`NotificationRuleServiceTest`、`MessageDictionaryServiceTest`、`MessageContextTest`、`MessageContextFactoryTest`、`RendererTest`、`NotificationBusinessTypeTest`（v5 Task1 新增枚举测试）、`WorkOrderServiceTest`（D7 影响 278/300-332 行用例）。
 
 ---
 
 ## 3. v6 目标模型：三模块职能（骨架）
 
 ```
-┌──────────────┐   绑定实例    ┌──────────────┐   按业务类型×渠道族   ┌──────────────┐
-│  渠道 Channel │ ───────────▶ │  模板 Template │ ───────────────────▶ │  派发 Dispatch │
-│ 实例/凭据/开关 │              │ 内容/变量/渲染 │                      │ 渲染→发送→日志 │
-└──────────────┘              └──────────────┘                      └──────┬───────┘
-                                                                          │
-┌──────────────┐  事件类型+接收人+开关（仅设备离线）                         │
-│  规则 Rule    │ ────────────────────────────────────────────────────────┘
-└──────────────┘
+┌──────────────┐  绑定一个实例   ┌──────────────┐  规则绑定一个模板(1:1)  ┌──────────────┐
+│  渠道 Channel │ ─────────────▶ │  模板 Template │ ◀───────────────────── │  规则 Rule    │
+│ 实例/凭据/开关 │  一行一个渠道   │ 内容/变量/渲染 │   template_id           │ 事件+接收人+模板│
+└──────────────┘                └──────┬───────┘                         └──────┬───────┘
+                                      │ 渲染→发送→日志                          │ 仅设备离线
+                                      ▼                                        │
+                              ┌──────────────┐                                 │
+                              │ 派发 Dispatch │ ◀───────────────────────────────┘
+                              └──────────────┘
 ```
+
+**绑定基数（D1 核心）**：
+
+- 渠道 1 — N 模板（一个渠道实例可被多个模板行引用；一个模板行只绑一个渠道实例 `channel_id`）。
+- 模板 1 — 1 规则（一条规则通过 `template_id` 绑定一个模板行；一个模板行至多被一条启用规则绑定，应用层校验）。
+- 规则 1 — 1 事件类型（设备离线）；同租户同事件类型至多一条启用规则（沿用 `validateDuplicateEnabled`）。
+- 派单通知不走规则：`order_dispatch` 业务类型在租户下有唯一启用模板行，由 `WorkOrderNotifier` 直接解析。
 
 ### 3.1 渠道 Channel（`notify_channel`）
 
@@ -139,17 +149,18 @@
 
 ### 3.2 模板 Template（`notification_template`）
 
-- **职能**：按「业务类型 × 渠道族」存内容（正文/标题/通道私有渲染规格），租户行绑定一个渠道实例；`tenant_id=0` 基线行不绑实例，仅作文案/布局兜底。
+- **职能**：按「业务类型 × 渠道族」存内容（正文/标题/通道私有渲染规格），**租户行绑定且仅绑定一个渠道实例**（`channel_id` 必填，沿用现有校验）；`tenant_id=0` 基线行不绑实例，仅作文案/布局兜底。
 - **业务类型白名单 `BizType`（Java 注册表 `BizTypeRegistry`，替代 scene 字典表）**：
 
 | bizType | 中文名 | 触发方式 | 允许渠道族 | 是否进模板管理 UI |
 |---|---|---|---|---|
-| `device_offline` | 设备离线通知 | 事件中心自动（webhook/网关扫描） | sms / wechat / pushplus | 是 |
-| `order_dispatch` | 工单派单通知 | 派单动作 afterCommit | sms / wechat / pushplus | 是 |
+| `device_offline` | 设备离线通知 | 事件中心自动（webhook/网关扫描），经规则绑定模板 | sms / wechat / pushplus | 是 |
+| `order_dispatch` | 工单派单通知 | 人工派单动作 afterCommit（D7） | sms / wechat / pushplus | 是 |
 | `login_code` | 登录验证码 | 鉴权链路 `dispatchDirect` | 仅 sms | 可见，标记「系统内置」，允许改文案、不允许删/改编码/改族 |
 
 - **渠道族**：模板 `channel_type` 只允许 `sms/wechat/pushplus`（族类型）；实例类型 `aliyun_sms/wechat/pushplus` 经 `familyOf` 归一化后必须与模板族一致，不一致拒绝发送并落失败日志（沿用现有校验）。
-- **唯一性（应用层）**：同租户同业务类型同渠道族至多一条「启用且绑定实例」的模板行；`countEnabledSameBizType` 统计口径与现有 `countEnabledSameSceneType` 一致（`channel_id IS NOT NULL AND enabled=1 AND del_flag=0`，排除自身）。`addTemplate/updateTemplate` 的重复校验由 `(tenantId, templateCode)` 改为 `(tenantId, templateCode, channelType)`。
+- **唯一性（保持现状，D1）**：同租户同业务类型（`tenant_id + template_code`）至多一行模板；该行绑定一个渠道实例。租户要换渠道，编辑该行的 `channel_id` 即可，不新增行。`addTemplate/updateTemplate` 现有 `(tenantId, templateCode)` 重复校验保留；v5 Task1 新增的 `countEnabledSameSceneType`（按 code+channelType 计数）在 1:1:1 模型下无调用方，实施时 grep 确认后删除。
+- **删除保护**：模板被某条规则 `template_id` 引用时禁止删除（提示先解除规则绑定），避免规则悬空。
 - **变量注册表 `BizVariableRegistry`（替代 `message_variable` 表与 `SmsTemplateRegistry` 中的场景条目）**：
 
 | bizType | 变量（snake_case） |
@@ -164,10 +175,17 @@
 
 ### 3.3 规则 Rule（`notification_rule`）
 
-- **职能**：仅服务设备离线自动通知，字段收敛为：`rule_name`、`event_type`（应用层白名单固定 `device_offline`，DB 列保留）、`receiver_strategy_json`（`{"type":"fixed","contactIds":[...]}`；PushPlus 群发可空，沿用现有解析）、`enabled`。
-- **删除字段**：`scene_code`（v1.4.3 加列）、`condition_json`（v1.1.3 加列）；历史遗留 `channels_json/template_id`（实体已不映射）实施时 grep 确认无引用后一并 DROP；v5 实体新增但未建表的 `channelType` 字段直接从实体删除（无 DDL）。
-- **匹配语义**：租户内 `enabled=1` 且 `event_type = bizType` 的规则；沿用 `validateDuplicateEnabled`（同租户同事件类型仅一条启用）。**规则不选渠道**——发哪些渠道由该业务类型下已配置的模板行决定（D1）。
-- **规则页**：事件类型下拉固定为「设备离线」（或只读展示），删除级别条件、场景选择器、渠道字段。
+- **职能**：仅服务设备离线自动通知，字段收敛为：`rule_name`、`event_type`（应用层白名单固定 `device_offline`，DB 列保留）、**`template_id`（绑定一个模板行，D1 新增/加回）**、`receiver_strategy_json`（`{"type":"fixed","contactIds":[...]}`；PushPlus 群发可空，沿用现有解析）、`enabled`。
+- **字段变更**：
+  - **加回 `template_id BIGINT NULL`**（v1.4.3 曾 DROP，v1.5.0 幂等 ADD）；新规则必填，存量规则迁移回填（见 8.2）。
+  - 删除 `scene_code`（v1.4.3 加列）、`condition_json`（v1.1.3 加列）；`channels_json` 已在 v1.4.3 删除，不恢复；v5 实体新增但未建表的 `channelType` 字段直接从实体删除（无 DDL）。
+- **绑定校验（`NotificationRuleService` 新增）**：
+  1. `eventType` 必须在白名单（仅 `device_offline`）；
+  2. `templateId` 必填（新增/修改），模板存在、`tenant_id` 与规则一致（超管可跨租户但模板必须属于规则租户）、`template_code='device_offline'`、`enabled=1`、`channel_id IS NOT NULL`；
+  3. 同租户同事件类型至多一条启用规则（沿用 `validateDuplicateEnabled`）；
+  4. 接收人策略 JSON 格式校验沿用 `parseContactIds`（解析失败按空列表处理，不阻断保存，与现状一致）。
+- **匹配语义**：租户内 `enabled=1` 且 `event_type = bizType` 的规则（沿用 `listEnabledRules`，按 id 倒序取最新）；**规则不选渠道**——渠道由绑定模板行的 `channel_id` 决定。
+- **规则页**：事件类型固定「设备离线」（只读），删除级别条件、场景选择器；新增**模板选择器**（下拉列出本租户 `device_offline` 且已绑实例的启用模板，显示模板名 + 渠道族/实例名），保留接收人多选与启用开关。
 
 ### 3.4 发送日志 NotificationLog（唯一运行期验证手段）
 
@@ -178,7 +196,7 @@
 
 ## 4. 两条通知链路（目标流程）
 
-### 4.1 链路一：设备离线通知（自动，事件中心）
+### 4.1 链路一：设备离线通知（自动，事件中心，单渠道）
 
 ```
 AlertManager webhook(/alert/push) ─┐
@@ -192,11 +210,12 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
       device_offline / gateway_offline → device_offline（D2）；其余 → null（不通知）
    4. 查租户启用规则（event_type=device_offline）→ 解析接收人
    5. Redis SETNX 24h 去重（key 改用 bizType：netsight:event:dedup:<bizId>:<bizType>）
-   6. dispatchByBizType(ctx, contacts)：
-        selectEnabledByBizType(tenantId, "device_offline") 取全部绑定实例模板行
-        逐行：mergeWithBaseline → 族/实例一致性校验 → 渲染 → 发送(重试) → 写 notification_log
-        无任何模板行：写一条失败日志「未配置该业务的渠道模板」
-   7. 按日志结果回写 EventRecord.sent/failed/part_failed → WS 广播
+   6. 取规则.templateId → templateMapper.selectById 加载模板（租户/业务/启用/绑实例校验）
+      模板缺失/失效：写一条失败日志「规则绑定的模板不存在或未配置渠道」，事件标记 failed
+   7. dispatchService.dispatchWithTemplate(template, ctx, contacts)：
+        mergeWithBaseline → 族/实例一致性校验 → 渲染 → 发送(重试) → 写 notification_log
+        （只发送一次，不遍历多模板，D1）
+   8. 按日志结果回写 EventRecord.sent/failed/part_failed → WS 广播
 ```
 
 要点：
@@ -204,13 +223,17 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 - `EventRecord.event_type` **保留原始值**（`gateway_offline` 仍可在事件列表区分来源），仅规则匹配与模板选择使用归一化后的 `bizType`。
 - 去重键改用 `bizType` 后，旧 key 自然过期（24h），无需清理。
 - 无规则/无接收人时事件仍入库、状态正常回写，不报错（沿用现状）。
+- 规则 `template_id` 为空（存量未回填）时不发送，落失败日志并在迁移校验查询中列出，提示管理员补绑。
 
-### 4.2 链路二：工单派单通知（业务动作触发，不走事件中心/规则/去重）
+### 4.2 链路二：工单派单通知（仅人工派单，业务动作触发，不走事件中心/规则/去重）
 
-1. 触发点：`WorkOrderService` 人工派单（约 513 行）与离线自动建单后的自动指派（约 308 行）在事务 afterCommit 调用 `WorkOrderNotifier.notifyRepairer`（D7 保留两个入口）。
-2. Notifier：维修人手机号匹配联系人（匹配不到则建临时手机号联系人，沿用现状）→ 组装 `MessageContext(bizType="order_dispatch")` → `dispatchByBizType` fan-out → 逐渠道写日志。
-3. 通知失败只记日志，不影响工单派单主流程（沿用现状）。
-4. 不经过 `EventCenterService`、不查规则、不做 Redis 去重。
+1. **唯一触发点**：`WorkOrderService.dispatch`（人工派单，约 504-518 行）事务 afterCommit 调 `WorkOrderNotifier.notifyRepairer`。
+2. **D7 删除自动指派通知**：`WorkOrderService.autoCreateFromEvent` 中 301-325 行的 `if (assignee != null) { ... afterCommit notify ... }` 整块删除；自动指派的维修人解析、`repairerId/repairerName/dispatchTime/status=1` 回填、工单记录与 `pushOrder` 全部保留。
+3. Notifier：维修人手机号匹配联系人（匹配不到则建临时手机号联系人，沿用现状）→ 组装 `MessageContext(bizType="order_dispatch")` → `dispatchByBizType`：
+   - `selectBoundTemplate(tenantId, "order_dispatch")` 取本租户唯一启用且绑实例的模板行（LIMIT 1，即现 `selectSceneTemplate` 语义改名）；
+   - 无模板则落失败日志；有则 `dispatchWithTemplate` 单次发送、写日志。
+4. 通知失败只记日志，不影响工单派单主流程（沿用现状）。
+5. 不经过 `EventCenterService`、不查规则、不做 Redis 去重。
 
 ### 4.3 系统内部链路：登录验证码（保留，不属通知模型）
 
@@ -222,6 +245,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 - **通用手动发送**：`AlertEventController.manual`（60-89 行）、`EventCenterService.manualEvent/dispatchManual/buildManualContext`、`EVENT_SCENE_MAP/resolveScene`、前端事件页手动弹窗与 `manualSend`、权限菜单 id=66。
 - **渠道手动测试**：`NotifyChannelController.test`（91-99 行）、`NotifyChannelService.testChannel` 及目标校验/拆分/掩码私有方法、前端渠道页测试按钮/弹窗/方法、`testChannel` API、权限菜单 id=145。
 - **其余事件通知**：`device_line_abnormal/device_cpu_high/device_mem_high/stock_low/inspection_dispatch/manual_notify` 的映射、模板、种子、生产者调用（`SparePartService` 低库存通知、`InspectionNotifier`）。
+- **自动指派派单通知**（D7）：`WorkOrderService:301-325` 通知块及对应单测。
 - **审计保留**：`user_operation` 入库与操作日志页保留，仅不发送。
 
 ---
@@ -234,7 +258,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 | 文件 | 职责 |
 |---|---|
-| `modules/alert/message/BizTypeRegistry.java` | 业务类型白名单枚举/常量：`device_offline/order_dispatch/login_code`；`bizTypeOf(eventType)` 归一化（`gateway_offline→device_offline`）；`allowedFamilies(bizType)`；变量清单 `variables(bizType)`；`isSystemBuiltin(bizType)` |
+| `modules/alert/message/BizTypeRegistry.java` | 业务类型白名单：`device_offline/order_dispatch/login_code`；`bizTypeOf(eventType)` 归一化（`gateway_offline→device_offline`）；`allowedFamilies(bizType)`；`variables(bizType)`；`isSystemBuiltin(bizType)` |
 | `modules/alert/message/BizVariableRegistry.java` | 三业务变量元数据（名称/类型/示例/说明/是否必填），替代 `message_variable` 表与 `SmsTemplateRegistry` 场景条目；供模板页变量面板与短信渲染校验 |
 | `sql/netsight-upgrade-v1.5.0-notify-simplify-v6.sql` | 幂等迁移脚本（见第 8 节） |
 
@@ -242,17 +266,17 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 | 文件 | 改动 |
 |---|---|
-| `entity/NotificationRule.java` | 删 `conditionJson/sceneCode/channelType`；类注释更新 |
+| `entity/NotificationRule.java` | **新增 `Long templateId`**；删 `conditionJson/sceneCode/channelType`；类注释更新为「事件类型 → 接收人 → 绑定模板」 |
 | `entity/NotificationLog.java` | `sceneCode` → `bizType`（`@TableField("biz_type")` 或依赖驼峰映射），注释更新 |
 | `entity/NotificationTemplate.java` | 删 v5 未建列的 `variablesJson/receiverStrategyJson`；`templateCode` 注释改为业务类型编码 |
 | `message/MessageContext.java` | `scene` → `bizType`，`Builder.builder(bizType,...)`，`getVar` 逻辑不变 |
 | `message/MessageContextFactory.java` | 入参 `scene` → `bizType`，公共变量补齐逻辑不变 |
 | `message/MessagePreviewRequest.java` | `sceneCode` → `bizType` |
-| `mapper/NotificationTemplateMapper.java` | `selectSceneTemplate`→`selectBoundTemplate`（单条，验证码用）；`selectEnabledByScene`→`selectEnabledByBizType`（fan-out）；`countEnabledSameSceneType`→`countEnabledSameBizType`；`selectBySceneAndChannel` 无调用方则删（grep 确认）；其余方法参数名 `sceneCode`→`bizType`，SQL 不变 |
-| `service/NotificationTemplateService.java` | 唯一性改 `(tenant,templateCode,channelType)`；新增 bizType 白名单与渠道族白名单校验；`preview` 入参改名；删除对 scene 字典的依赖（若有） |
-| `service/NotificationRuleService.java` | 删 `validateScene/parseCondition`；`addRule/updateRule` 校验 eventType 白名单（仅 device_offline）、接收人策略格式、同租户同事件唯一启用；`parseContactIds` 保留 |
-| `service/EventCenterService.java` | 删手动发送三方法、`EVENT_SCENE_MAP`、`resolveScene`；`asyncProcess` 按 4.1 重写（bizType 归一化、规则匹配仅 eventType、fan-out 派发、恢复清键保留）；`pageEvent/pageOperationLog` 保留；去重 key 改 bizType |
-| `message/MessageDispatchService.java` | 删 `dispatch(ctx,contacts,channelIds)` 手动入口与仅其使用的 `dispatchOne`（grep 确认）；`dispatchByScene`→`dispatchByBizType` 改遍历 `selectEnabledByBizType`；`dispatchDirect` 保留；私有发送/重试/日志快照链路保留 |
+| `mapper/NotificationTemplateMapper.java` | `selectSceneTemplate`→`selectBoundTemplate`（单条，验证码/派单/兜底用，SQL 不变仅改名与参数名）；`selectEnabledByScene` 若仅 fan-out 设想使用则删除（grep 确认）；`countEnabledSameSceneType`（v5 新增）无调用方则删除；其余方法参数名 `sceneCode`→`bizType`，SQL 不变 |
+| `service/NotificationTemplateService.java` | 唯一性保持 `(tenant,templateCode)`；新增 bizType 白名单与渠道族白名单校验；**删除保护：被规则 `template_id` 引用时禁止删除**；`preview` 入参改名；移除对 scene 字典的依赖（若有） |
+| `service/NotificationRuleService.java` | 注入 `NotificationTemplateMapper`；删 `sceneMapper/validateScene/parseCondition`；`addRule/updateRule` 增加 `templateId` 绑定校验（见 3.3）与 eventType 白名单；`parseContactIds` 保留；`validateDuplicateEnabled` 保留 |
+| `service/EventCenterService.java` | 删手动发送三方法、`EVENT_SCENE_MAP`、`resolveScene`；`asyncProcess` 按 4.1 重写（bizType 归一化、规则匹配仅 eventType、**按 `rule.templateId` 加载模板单次发送**、恢复清键保留）；`pageEvent/pageOperationLog` 保留；去重 key 改 bizType |
+| `message/MessageDispatchService.java` | 删 `dispatch(ctx,contacts,channelIds)` 手动入口及仅其使用的 `dispatchOne`（grep 确认）；`dispatchByScene` 拆为：①`dispatchByBizType(tenantId,bizType,contacts,...)`（派单/验证码外的业务入口，内部 `selectBoundTemplate` 取唯一模板）②`dispatchWithTemplate(template,ctx,contacts)`（事件中心按规则模板直发，复用现有 `dispatchOneChannelWithTemplate` 私有链路）；`dispatchDirect` 保留；重试/日志快照链路保留 |
 | `message/MessageTemplateResolver.java` | 参数 `sceneCode`→`bizType`，合并逻辑不变 |
 | `message/SmsTemplateRegistry.java` | 裁剪为 `login_code/device_offline/order_dispatch` 三组变量（删 recovered/cpu/line/mem/inspection/stock/manual 条目与常量）；变量元数据与 `BizVariableRegistry` 对齐，避免双份事实（实施时二选一：注册表为唯一来源，本类仅保留供应商模板号映射） |
 | `message/MessageDictionaryService.java` | 删 `listScenes/listVariables/overlayRegistry/loadDbVariables/collect`；`preview` 迁入 `NotificationTemplateService` 或本类瘦身为仅预览；删除对 `MessageSceneMapper/MessageVariableMapper` 的依赖 |
@@ -262,6 +286,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 | `service/NotifyChannelService.java` | `CHANNEL_META` 收敛为 3 类；删 `testChannel/validateTestTarget/resolveTestReceivers/needsTestTarget/splitTestTargets/maskTarget/testFail` 及相关正则常量；保留 CRUD/加密/掩码/`resolveChannels/assertChannelUsable/requireOAuthChannel/requireTenantWechatChannelId/resolveSystemChannel/healthCheck` |
 | `service/AlertPushService.java` | `ALERTNAME_MAP` 仅保留离线与恢复映射；`mapEventType` 未知 alertname 原样透传（不通知） |
 | `workorder/service/WorkOrderNotifier.java` | `tpl_order_dispatch` 字面量改 `BizTypeRegistry.ORDER_DISPATCH`，调用 `dispatchByBizType` |
+| `workorder/service/WorkOrderService.java` | **删除 301-325 行自动派单 afterCommit 通知块（D7）**；保留 286-299 行自动指派/建单/记录与 327-330 行日志/pushOrder；人工派单 504-518 行通知块原样保留 |
 | `system/service/GatewayOnlineMonitor.java` | 不改事件生产；确认 `gateway_offline` 经归一化进入离线链路 |
 | `system/service/EdgeGatewayService.java` | 恢复事件保留（清键），不改 |
 | `framework/aspectj/OperLogAspect.java` | 不改（审计保留） |
@@ -311,7 +336,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 - `POST /alert/template/preview`：请求体 `sceneCode` → `bizType`。
 - `GET /alert/channel/meta`：仅返回 3 类渠道元数据（生产环境仍隐藏 mockMode）。
-- `POST/PUT /alert/rule`：请求体不再接受 `sceneCode/conditionJson/channelType`（实体删字段后 Jackson 默认忽略未知属性；若项目配置为 fail-on-unknown-properties 则需显式兼容，实施时确认 `ObjectMapper` 配置）。
+- `POST/PUT /alert/rule`：请求体**新增 `templateId`（必填）**，不再接受 `sceneCode/conditionJson/channelType`（实体删字段后 Jackson 默认忽略未知属性；若项目配置为 fail-on-unknown-properties 则需显式兼容，实施时确认 `ObjectMapper` 配置）。
 - 模板/规则/日志 JSON 中 `sceneCode` 字段统一为 `bizType`（日志查询若有该字段过滤则同步改）。
 - 其余路径不变：`/alert/channel/**`、`/alert/template/**`（list/CRUD/preview）、`/alert/rule/**`、`/alert/event/list`、`/alert/event/operation-log`、`/alert/log/list`、`/alert/contact/**`、`/alert/push`。
 
@@ -336,14 +361,16 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 - 「场景选择器」（217-224 行等）替换为**业务类型下拉**（固定三项：设备离线/工单派单/登录验证码，系统内置项置灰标记）。
 - 模板编码输入框（101-105 行）改为选择业务类型后自动带出只读编码（`device_offline/order_dispatch/login_code`），不再手填。
+- 渠道实例选择器保持必填（一个模板绑一个实例）；选择实例后自动带出渠道族（sms/wechat/pushplus），不允许手填族类型。
 - 变量面板（145-173 行）数据源由 `/alert/template/variables` 改为 `/alert/template/biz-variables`，按业务类型展示。
-- 保留：渠道实例选择、渠道族表单、`renderSpec` 编辑、预览（只渲染不发送）、列表/CRUD。
+- 保留：`renderSpec` 编辑、预览（只渲染不发送）、列表/CRUD；删除被规则引用模板时前端先提示（后端兜底拦截）。
 - `api/alert/template.js` 删 `listTemplateScenes/listTemplateVariables`，新增 `listBizVariables`。
 
 ### 7.3 `views/alert/rule/index.vue` + `api/alert/rule.js`
 
 - 删场景列（59-60 行）、场景表单项（106-108 行）、触发条件列（53-54 行）与条件表单项（97-99 行）、`sceneList/conditionSeverity/eventSceneMap/sceneText/onEventTypeChange` 中场景联动。
 - 事件类型下拉收敛为仅「设备离线」（建议直接固定值并只读展示，避免再出现多事件配置）。
+- **新增模板选择器**：弹窗表单中 `templateId` 为必选下拉，选项来自 `GET /alert/template/list?templateCode=device_offline&enabled=1`（前端再过滤 `channelId` 非空），选项文案「模板名（渠道族/实例名）」；列表新增「绑定模板」列展示模板名与渠道标签。
 - 保留规则名、接收人多选（`contactOptions`）、启用开关、列表/增删改；`api/alert/rule.js` URL 不变。
 
 ### 7.4 `views/alert/event/index.vue` + `api/alert/event.js`
@@ -370,7 +397,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 1. 115 测试机先 `mysqldump` 全库备份 `netsight`（`MYSQL_PWD` 方式，`--default-character-set=utf8mb4`），备份文件放 `/opt/nams-server/backups/`（或独立 db 备份目录），文件名带 `20261209-v6-pre` 标签；同时对四张待改表做 `CREATE TABLE bak_<table>_v6 AS SELECT * FROM <table>` 表级备份。
 2. 本地开发库先完整演练一遍脚本（可重复执行、幂等）。
-3. **部署闸（同 v5 R10）**：迁移脚本未在 115 执行并通过第 8.5 节校验前，禁止部署新 jar——新 jar 依赖 `biz_type` 列与新表结构。
+3. **部署闸（同 v5 R10）**：迁移脚本未在 115 执行并通过第 8.5 节校验前，禁止部署新 jar——新 jar 依赖 `biz_type` 列、`notification_rule.template_id` 列与新表结构。
 
 ### 8.2 脚本步骤（全部幂等，`information_schema` 判断列/表存在）
 
@@ -382,10 +409,13 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
    - 编码去前缀（D5）：`UPDATE notification_template SET template_code = SUBSTRING(template_code,5) WHERE template_code LIKE 'tpl\_%' AND template_code IN ('tpl_device_offline','tpl_order_dispatch','tpl_login_code');`（`SUBSTRING(...,5)` 去掉 `tpl_` 4 字符；转义下划线）。
    - 删除非保留业务模板：`DELETE FROM notification_template WHERE template_code IN ('tpl_device_line','tpl_device_recovered','tpl_device_cpu_high','tpl_device_mem_high','tpl_stock_low','tpl_manual','tpl_inspection_dispatch','device_line','device_recovered','device_cpu_high','device_mem_high','stock_low','manual','inspection_dispatch');`（同时兼容已去前缀与未去前缀两种状态，保证重跑幂等）。
    - 幂等补齐基线：对 `device_offline/order_dispatch` × `sms/wechat/pushplus` 共 6 行、`login_code` × `sms` 1 行，用 `INSERT ... SELECT ... WHERE NOT EXISTS` 从现有同业务行复制文案，或在脚本中内置最小可用文案（实施时以 v1.4.1 基线文案为准，不新造文案）；`tenant_id=0, channel_id=NULL, enabled=1, del_flag=0`。
-4. **规则收敛**：
+   - 租户 1 补齐：若租户 1 缺三业务模板行，按基线复制（`copyTemplatesFromDefault` 逻辑的 SQL 版），保证新租户复制源完整。
+4. **规则收敛与模板绑定（D1）**：
    - `DELETE FROM notification_rule WHERE event_type <> 'device_offline' OR event_type IS NULL;`（仅保留设备离线规则；`gateway_offline` 不单独建规则，归一化后命中 device_offline 规则）。
-   - 删列（存在才删）：`scene_code`、`condition_json`；`channels_json/template_id` 经 grep 确认无代码引用后一并删。
-5. **日志列改名与历史值归一**：
+   - **加回模板绑定列**：`ALTER TABLE notification_rule ADD COLUMN template_id BIGINT DEFAULT NULL COMMENT '绑定的消息模板ID（notification_template.id，1:1）' AFTER event_type;`（列不存在时执行，幂等）。
+   - **回填 template_id**：对每条未绑定的 device_offline 规则，取同租户 `template_code='device_offline' AND channel_id IS NOT NULL AND enabled=1 AND del_flag=0` 的唯一模板（`ORDER BY id LIMIT 1`）回填；回填后仍为 NULL 的规则在 8.5 校验查询中列出，由管理员在页面补绑。
+   - 删列（存在才删）：`scene_code`、`condition_json`（`channels_json` 已在 v1.4.3 删除，不处理）。
+5. **日志列改名与历史值归一（D5）**：
    - 先 `UPDATE notification_log SET scene_code = SUBSTRING(scene_code,5) WHERE scene_code LIKE 'tpl\_%';`（历史已删业务的日志保留原值如 `stock_low`，仅去前缀，不删历史）。
    - `ALTER TABLE notification_log CHANGE COLUMN scene_code biz_type VARCHAR(64) DEFAULT NULL COMMENT '业务类型编码（device_offline/order_dispatch/login_code 等）';`（列存在且 `biz_type` 不存在时执行）。
 6. **字典表下线**：`DROP TABLE IF EXISTS message_scene; DROP TABLE IF EXISTS message_variable;`（备份已在 8.1 完成）。
@@ -394,27 +424,44 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 ### 8.3 回滚方案
 
 - 代码：旧 jar 备份在 `/opt/nams-server/backups/`，可直接停新启旧；前端 dist 同理回滚。
-- 数据库：用 8.1 的 mysqldump 全量备份恢复，或用 `bak_*_v6` 表回灌；`DROP TABLE` 与 `CHANGE COLUMN` 不可逆，必须依赖备份。
-- 回滚后旧代码依赖 `scene_code` 列与 `message_scene` 表，故**数据库回滚必须与 jar 回滚同批完成**。
+- 数据库：用 8.1 的 mysqldump 全量备份恢复，或用 `bak_*_v6` 表回灌；`DROP TABLE`、`DROP COLUMN` 与 `CHANGE COLUMN` 不可逆，必须依赖备份。
+- 回滚后旧代码依赖 `scene_code` 列、`message_scene` 表与（v1.4.3 之后已不存在的）`template_id` 列状态，故**数据库回滚必须与 jar 回滚同批完成**。
 
 ### 8.4 多租户与异步注意
 
 - 新表/列均带 `tenant_id`，租户拦截器继续生效；异步线程无登录态，Mapper 保留 `@InterceptorIgnore(tenantLine="true")` + 显式 `tenantId` 参数（沿用现状）。
-- 新租户模板复制 `copyTemplatesFromDefault` 复制租户 1 全部模板行；实施时确认租户 1 已具备三业务三族行（迁移脚本第 3 步只补 `tenant_id=0` 基线，租户 1 若缺行需在脚本中同步补齐，避免新租户复制到空集）。
+- 新租户模板复制 `copyTemplatesFromDefault` 复制租户 1 全部模板行；实施时确认租户 1 已具备三业务模板行（迁移脚本第 3 步补齐），避免新租户复制到空集。
 
 ### 8.5 迁移后校验查询（脚本末尾输出，供部署核验）
 
 ```sql
-SELECT channel_type, COUNT(*) FROM notify_channel GROUP BY channel_type;                 -- 仅 3 类
-SELECT template_code, channel_type, COUNT(*) FROM notification_template
-  WHERE del_flag=0 GROUP BY template_code, channel_type ORDER BY 1,2;                    -- 三业务×族
-SELECT event_type, COUNT(*) FROM notification_rule WHERE del_flag=0 GROUP BY event_type; -- 仅 device_offline
+-- 1) 渠道仅 3 类
+SELECT channel_type, COUNT(*) FROM notify_channel GROUP BY channel_type;
+-- 2) 模板：三业务 × 族（tenant_id=0 基线），租户行每业务至多 1 行
+SELECT template_code, channel_type, tenant_id, COUNT(*)
+FROM notification_template WHERE del_flag=0
+GROUP BY template_code, channel_type, tenant_id ORDER BY 1,2,3;
+-- 3) 规则仅 device_offline，且 template_id 绑定率
+SELECT event_type, COUNT(*) total,
+       SUM(template_id IS NOT NULL) bound,
+       SUM(template_id IS NULL) unbound
+FROM notification_rule WHERE del_flag=0 GROUP BY event_type;
+-- 4) 字典表已删（应为 0）
 SELECT COUNT(*) AS scene_tables_left FROM information_schema.tables
-  WHERE table_schema=DATABASE() AND table_name IN ('message_scene','message_variable');  -- 0
+WHERE table_schema=DATABASE() AND table_name IN ('message_scene','message_variable');
+-- 5) 旧列已删 / 新列已建
 SELECT COUNT(*) AS old_scene_col FROM information_schema.columns
-  WHERE table_schema=DATABASE() AND table_name='notification_rule' AND column_name='scene_code'; -- 0
+WHERE table_schema=DATABASE() AND table_name='notification_rule' AND column_name='scene_code';
+SELECT COUNT(*) AS rule_template_col FROM information_schema.columns
+WHERE table_schema=DATABASE() AND table_name='notification_rule' AND column_name='template_id';
 SELECT COUNT(*) AS log_biz_col FROM information_schema.columns
-  WHERE table_schema=DATABASE() AND table_name='notification_log' AND column_name='biz_type';    -- 1
+WHERE table_schema=DATABASE() AND table_name='notification_log' AND column_name='biz_type';
+-- 6) 规则绑定模板的有效性（应为 0 行：模板不存在/跨租户/未绑实例/停用）
+SELECT r.id, r.tenant_id, r.template_id FROM notification_rule r
+LEFT JOIN notification_template t ON t.id=r.template_id
+WHERE r.del_flag=0 AND r.enabled=1 AND r.template_id IS NOT NULL
+  AND (t.id IS NULL OR t.tenant_id<>r.tenant_id OR t.channel_id IS NULL
+       OR t.enabled<>1 OR t.del_flag<>0 OR t.template_code<>'device_offline');
 ```
 
 ---
@@ -427,12 +474,17 @@ SELECT COUNT(*) AS log_biz_col FROM information_schema.columns
   - `BizTypeRegistryTest`：白名单三业务；`bizTypeOf("gateway_offline")=device_offline`、`device_offline` 原样、`user_operation/stock_low/unknown` 返回 null；`allowedFamilies` 与 `login_code` 仅 sms；变量清单非空。
   - `BizVariableRegistryTest`：三业务变量键与渲染占位符一致（与模板内容 `{{var}}` 交叉校验）。
 - **重写/改造**
-  - `EventCenterServiceReceiveEventTest`：仅 device_offline 命中规则；gateway_offline 归一化命中；无规则只入库不发送；恢复事件清键不发送；`user_operation` 不发送；fan-out 多模板逐行发送；去重命中跳过；状态回写 sent/failed/part_failed。
-  - `MessageDispatchServiceTest`：fan-out 遍历多族模板；无模板行落失败日志；族/实例不一致拒绝；`dispatchDirect` 验证码只走短信；重试与日志快照。
-  - `NotificationRuleServiceTest`：eventType 白名单拒绝非 device_offline；同租户同事件唯一启用；接收人策略解析；scene/condition 字段已不存在。
-  - `NotificationTemplateServiceTest`：同业务同族唯一、跨族可共存；必须绑实例；渠道可用性校验；bizType/族白名单；预览不发送。
+  - `EventCenterServiceReceiveEventTest`：仅 device_offline 命中规则；gateway_offline 归一化命中；无规则只入库不发送；恢复事件清键不发送；`user_operation` 不发送；**按 `rule.templateId` 加载模板且只发送一次（verify 单次，不遍历多模板）**；模板缺失/失效落失败日志；去重命中跳过；状态回写 sent/failed/part_failed。
+  - `MessageDispatchServiceTest`：`dispatchByBizType` 取唯一模板单次发送；`dispatchWithTemplate` 直接发送；无模板行落失败日志；族/实例不一致拒绝；`dispatchDirect` 验证码只走短信；重试与日志快照。
+  - `NotificationRuleServiceTest`：eventType 白名单拒绝非 device_offline；**templateId 校验（不存在/跨租户/非 device_offline/未绑实例/停用分别拒绝）**；同租户同事件唯一启用；接收人策略解析；scene/condition 字段已不存在。
+  - `NotificationTemplateServiceTest`：同租户同业务唯一（跨族也不允许第二行，D1）；必须绑实例；渠道可用性校验；bizType/族白名单；**被规则引用时禁止删除**；预览不发送。
   - `NotifyChannelServiceTest`：meta 仅 3 类；`testChannel` 用例删除；CRUD/加密/`resolveChannels`/OAuth 解析/健康检查保留用例。
   - `SmsTemplateRegistryTest`：仅 3 业务条目，变量与 `BizVariableRegistry` 一致。
+  - `WorkOrderServiceTest`（D7）：
+    - 原 255-279 行「自动指派并通知」用例：`verify(notifier).notifyRepairer(...)` 改为 `verify(notifier, never()).notifyRepairer(any(), any())`，并保留自动指派字段断言（repairerId/name/dispatchTime/status=1）；
+    - 原 300-332 行 `notifyFailureDoesNotRollBackAutoCreatedOrder` 用例**删除**（自动路径已无通知调用，该用例失去意义）；
+    - 281-298 行未命中用例保留（`never()` 断言不变）；
+    - 新增/补充人工派单 `dispatch(...)` 用例：事务 afterCommit 触发 `notifyRepairer`（纯单测无事务上下文时按现有代码结构评估：人工派单方法无条件注册同步，需用 `TransactionSynchronizationManager` 静态 mock 或在计划中改为与自动路径一致的「无事务直接执行」兜底，实施时选定并在计划注明）。
 - **删除**：`InspectionNotifierTest`、`MessageDictionaryServiceTest`（或改造为 `BizVariableRegistryTest`）、`NotificationBusinessTypeTest`；`MessageContextTest/MessageContextFactoryTest/RendererTest` 随改名与裁剪调整；`InspectionService*Test` 中 Notifier mock 与验证删除。
 - **全量门禁**：`mvn test` 全绿（`D:\DevTools\apache-maven-3.9.6\bin\mvn.cmd`，先 `cd netsight-server`，根目录无聚合 pom）。
 
@@ -444,11 +496,11 @@ SELECT COUNT(*) AS log_biz_col FROM information_schema.columns
 ### 9.3 115 冒烟（迁移+部署后）
 
 1. 渠道页仅 3 类、无测试按钮；新增/启停/删除正常。
-2. 模板页三业务 × 三族；变量面板正确；预览只渲染不发送。
-3. 规则页仅设备离线；接收人多选+启用生效。
+2. 模板页三业务；每业务一行、绑定一个渠道实例；变量面板正确；预览只渲染不发送。
+3. 规则页仅设备离线；模板选择器可选到已绑实例模板；接收人多选+启用生效；保存后列表显示绑定模板与渠道。
 4. 事件页无手动发送；事件列表/详情/WS 正常；操作日志页正常。
-5. 触发一条设备离线（webhook 或网关扫描）：短信/微信/PushPlus 按已配置模板 fan-out，日志页逐渠道可查；24h 内重复事件去重；恢复后再离线可再次通知。
-6. 工单人工派单与自动指派各验证一次派单通知；通知失败不影响工单。
+5. 触发一条设备离线（webhook 或网关扫描）：**仅规则绑定模板对应的一个渠道**发送，日志页可查；24h 内重复事件去重；恢复后再离线可再次通知；更换模板绑定渠道后新事件走新渠道。
+6. **人工派单**验证派单通知；**自动建单自动指派不发通知**（D7），但工单仍正确指派给维修人。
 7. 登录验证码短信正常（`dispatchDirect` 回归）。
 8. 微信公众号 OAuth 绑定/登录回归。
 
@@ -458,25 +510,25 @@ SELECT COUNT(*) AS log_biz_col FROM information_schema.columns
 
 - **后端**：`cd netsight-server` → `mvn clean package -DskipTests`（测试单独 `mvn test`）；上传 jar 到 `/opt/nams-server/`，旧 jar 备份到 `/opt/nams-server/backups/`（时间戳 + `v6-simplify` 标签）；`stop.sh` → `set -a; . ./nams.env; set +a` 后 `start.sh`（禁止裸 nohup；`-Xms256m -Xmx512m -XX:+UseG1GC`；profile=staging，端口 8080）；健康检查通过。
 - **前端**：`netsight-ui` Node16 `build:prod`，dist 上传 `/opt/nams-ui/dist`（nginx 80，`/prod-api/` 反代 `127.0.0.1:8080`）。
-- **数据库**：先备份（8.1）→ 执行 v1.5.0 脚本 → 跑 8.5 校验查询并留存输出。
+- **数据库**：先备份（8.1）→ 执行 v1.5.0 脚本 → 跑 8.5 校验查询并留存输出（重点看规则模板绑定率与无效绑定查询为 0）。
 - **台账**：`/opt/nams-server/RELEASES.md` 追加：部署时间、分支、commit、变更说明、jar md5、备份文件名、迁移脚本名与校验结果、健康检查结果。
 - **Git**：部署完成后默认提交并推送 `origin feature/wechat-mp-full-support`（无需提醒）；**只精确 `git add` 本次文件，禁止 `git add -A`**（工作树存在未跟踪并行项：`deploy/_wechat/inspect_*.py`、点检改造文档、`zlm-config-sample.ini` 等）。
-- **v5 SDD 处置**：#246 标记被 v6 取代（任务系统删除/备注，SDD 目录与 ledger 保留）；v6 若走 SDD 实施，新建 `.superpowers/sdd/2026-12-09-notify-simplify-v6/`；若直接走 writing-plans，则计划落 `docs/superpowers/plans/2026-12-09-notify-simplify-v6.md`。
+- **v5 SDD 处置**：#246 已标记被 v6 取代（SDD 目录与 ledger 保留）；v6 若走 SDD 实施，新建 `.superpowers/sdd/2026-12-09-notify-simplify-v6/`；若直接走 writing-plans，则计划落 `docs/superpowers/plans/2026-12-09-notify-simplify-v6.md`。
 
 ---
 
 ## 11. 用户视角验收清单（Definition of Done）
 
 1. 渠道管理：类型只有短信/微信/PushPlus；无「测试」按钮与弹窗；新增表单字段正确；启停/删除/健康状态正常。
-2. 模板管理：业务类型只有设备离线/工单派单/登录验证码；每业务可按三族配模板并绑实例；变量面板正确；预览只渲染不发送；同业务同族唯一、跨族可共存。
-3. 规则管理：只有设备离线规则；无场景/条件/渠道字段；接收人多选 + 启用开关生效。
+2. 模板管理：业务类型只有设备离线/工单派单/登录验证码；每业务至多一行且绑定一个渠道实例；变量面板正确；预览只渲染不发送；被规则引用的模板不可删。
+3. 规则管理：只有设备离线规则；**必须绑定一个模板**（模板选择器显示渠道）；无场景/条件/渠道字段；接收人多选 + 启用开关生效；同租户同事件仅一条启用。
 4. 事件中心：无「手动发送」按钮与接口；事件列表/详情/WS 正常；操作日志页正常。
 5. 发送日志：离线/派单/验证码均有日志，成功失败、逐人明细与快照完整；通道筛选仅三族；`biz_type` 列正常。
-6. 设备离线：webhook 与网关离线均能触发；24h 去重；恢复后再离线可再通知；多渠道按配置 fan-out，未配置的渠道不发。
-7. 派单：人工派单与自动指派后通知维修人；通知失败不影响工单主流程。
+6. 设备离线：webhook 与网关离线均能触发；**只走规则绑定模板的那一个渠道**；24h 去重；恢复后再离线可再通知；改绑模板/渠道后按新配置发送。
+7. 派单：**仅人工派单**通知维修人；自动建单自动指派不发通知但工单指派正常；通知失败不影响工单。
 8. 验证码：登录短信正常。
 9. 微信 OAuth：公众号绑定/登录不受影响。
-10. 代码库 grep 验收：无 `message_scene/message_variable` 表与实体、无 `sceneCode/scene_code`（除历史日志数据）、无 `manualEvent/testChannel`、无 `InspectionNotifier`、无 8 类多余 Sender、无 `tpl_` 业务编码残留（代码与种子）。
+10. 代码库 grep 验收：无 `message_scene/message_variable` 表与实体、无 `sceneCode/scene_code`（除历史日志数据）、无 `manualEvent/testChannel`、无 `InspectionNotifier`、无 8 类多余 Sender、无 `tpl_` 业务编码残留（代码与种子）、无 fan-out 多模板遍历代码。
 
 ---
 
@@ -485,45 +537,42 @@ SELECT COUNT(*) AS log_biz_col FROM information_schema.columns
 | # | 风险 | 对策 |
 |---|---|---|
 | R1 | DROP 表/列不可逆 | 部署前 mysqldump 全库 + `bak_*_v6` 表级备份；脚本幂等可重跑；先本地/测试库演练；回滚必须库与 jar 同批 |
-| R2 | fan-out 可能造成重复打扰（D1 若改选 B） | 默认仅对「已绑定实例且启用」的模板行发送，未配置不发；可通过停用模板行控制；若审阅改 B，规则增加渠道字段、`dispatchByBizType` 改单条选取，其余骨架不变 |
+| R2 | 1:1:1 单渠道不支持同时多渠道（D1 已知限制） | 这是用户明确选择；通过「改绑模板渠道实例」切换渠道；若未来要多渠道，再扩展规则多模板绑定，当前不预留复杂结构 |
 | R3 | 旧前端缓存仍调已删接口（/manual、/test、/scenes） | 前后端同批发布；发布后清理 nginx 缓存与浏览器缓存提示；不保留兼容接口（避免死代码复活） |
 | R4 | 点检在途任务 #168-174 与删 `InspectionNotifier` 冲突 | 点检任务主体保留，仅删通知；#170 取消并在任务系统注明；若改 D3 保留，则恢复 Notifier 与 `tpl_inspection_dispatch` 模板/基线，其余不变 |
-| R5 | 自动派单通知与「派单是手动触发」字面理解冲突 | D7 默认保留两个 afterCommit 入口；若只要人工派单，删除 `WorkOrderService:304-324` 自动指派通知块即可，链路其余不变 |
+| R5 | D7 删除自动指派通知后，自动派单的维修人收不到通知 | 用户明确选择；自动指派仍回填维修人并在 H5 待接单可见；人工派单通知保留；若后续改主意，恢复 `WorkOrderService:301-325` 块即可 |
 | R6 | 删腾讯云短信前可能有租户在用 | 迁移脚本先 SELECT 输出 `tencent_sms` 实例与近 30 天日志；115 实测仅阿里云（id=3）；确认无存量后再 DELETE |
 | R7 | 微信模板消息 templateId/渲染规格迁移 | `wechat` 类型、`WechatMessageRenderer`、`WechatTemplatePayload` 与 OAuth 全套保留，仅删其他渠道 |
-| R8 | v5 未 push 提交与 v6 冲突 | 不回滚；v6 实施时删除/改写 v5 引入的 `NotificationBusinessType/ReceiverStrategy`、模板两字段、Mapper 新方法；`countEnabledSameSceneType` 的口径由 `countEnabledSameBizType` 继承 |
+| R8 | v5 未 push 提交与 v6 冲突 | 不回滚；v6 实施时删除/改写 v5 引入的 `NotificationBusinessType/ReceiverStrategy`、模板两字段、Mapper 新方法；`countEnabledSameSceneType` 口径不再需要 |
 | R9 | 异步线程租户上下文丢失 | 沿用显式 `tenantId` + `@InterceptorIgnore(tenantLine="true")` + afterCommit 异步机制，不依赖 ThreadLocal |
 | R10 | 新 jar 依赖新表结构 | 迁移脚本未在 115 执行并校验前禁止部署（部署闸） |
 | R11 | 模板编码去前缀（D5）影响历史日志与外部回调 | 历史日志仅做字符串替换不删行；webhook 入参 alertname 与模板编码无关；若审阅选保守方案，保留 `tpl_` 编码值与 `scene_code` 列名，仅删字典表/UI，迁移脚本第 5 步改为不改名 |
+| R12 | `template_id` 重新加回后存量规则回填不全 | 迁移脚本按「同租户 device_offline 唯一绑实例模板」回填；8.5 校验查询列出 unbound 规则；未回填规则运行时落失败日志并在规则页提示补绑，不静默丢事件 |
+| R13 | 模板被规则引用时删除导致悬空 | 模板删除接口增加引用校验（查 `notification_rule.template_id`），有引用则拒绝并提示先改绑；迁移清理顺序先删规则再删模板，避免存量悬空 |
 
 ---
 
 ## 13. 实施任务分解（供 writing-plans 细化，本 spec 不展开步骤）
 
-- **P1 后端模型与迁移**：`BizTypeRegistry/BizVariableRegistry`；实体/Mapper 改名与裁剪；`v1.5.0` SQL；对应单测。
-- **P2 后端链路**：事件中心简化与归一化；fan-out 派发；规则/模板服务校验；删除手动发送、渠道测试、8 类 Sender、点检/库存通知；验证码与 OAuth 回归；全量 `mvn test`。
-- **P3 前端**：渠道/模板/规则/事件/日志五页裁剪与 api 清理；`build:prod`。
-- **P4 测试部署留痕**：115 备份→迁移→部署→冒烟→RELEASES.md→git 提交推送；任务系统清理（#225-228 删除、#246 标记取代、#170 取消）。
+- **P1 后端模型与迁移**：`BizTypeRegistry/BizVariableRegistry`；实体/Mapper 改名与裁剪（含规则 `templateId`）；`v1.5.0` SQL（加列/回填/删列/清表/种子/校验）；对应单测。
+- **P2 后端链路**：事件中心简化与归一化（规则模板单次发送）；`dispatchByBizType/dispatchWithTemplate`；规则模板绑定校验与模板删除保护；删除手动发送、渠道测试、8 类 Sender、点检/库存通知、自动指派通知块；验证码与 OAuth 回归；全量 `mvn test`。
+- **P3 前端**：渠道/模板/规则（含模板选择器）/事件/日志五页裁剪与 api 清理；`build:prod`。
+- **P4 测试部署留痕**：115 备份→迁移→部署→冒烟→RELEASES.md→git 提交推送；任务系统清理（#225-228 已删、#246 已删、#170 取消）。
 
 ---
 
 ## 14. 与在途工作的关系
 
-- **v5 SDD（#246）**：Task1 已提交 `84a92e5`、`8ee0d47`（未 push，scoped review CLEAN）。v6 不回滚，在其上裁剪；v5 计划 17 Task 中与本方案冲突的任务（scene 字典、10 业务枚举、规则绑场景等）不再执行，SDD 目录保留备查。
-- **点检改造 #168-174**：#168 数据模型、#169 合并粒度、#171 异常工单聚合、#172 PC、#173 H5、#174 测试部署均不受影响；仅 #170「任务通知与模板」按 D3 取消（若审阅改判则保留通知部分）。
+- **v5 SDD（#246）**：已标记删除/被取代；Task1 提交 `84a92e5`、`8ee0d47`（未 push，scoped review CLEAN）。v6 不回滚，在其上裁剪；v5 计划 17 Task 中与本方案冲突的任务（scene 字典、10 业务枚举、规则绑场景、fan-out 设想等）不再执行，SDD 目录保留备查。
+- **点检改造 #168-174**：#168 数据模型、#169 合并粒度、#171 异常工单聚合、#172 PC、#173 H5、#174 测试部署均不受影响；仅 #170「任务通知与模板」按 D3 取消（若改判则保留通知部分）。
 - **历史文档**：`docs/消息通知三模块职责重划方案-v5-20261208.md`、`docs/superpowers/plans/2026-12-08-notify-responsibility-v5.md`、`docs/NetSight-告警中心-消息通知全链路说明-20261116.md`、`docs/NetSight-EventCenterService深度解析与告警通知全链路-20261120.md`、`docs/测试报告-消息通知全链路-20261206.md` 均保留为历史背景，不再作为实施依据。
 
 ---
 
-## 15. 待用户确认的决策汇总（审阅本方案时逐条拍板）
+## 15. 决策结论与下一步
 
-1. **D1** 多渠道 fan-out（默认）还是规则指定单渠道？
-2. **D2** 离线范围：设备+网关合并（默认）/ 仅设备 / 含外线异常？
-3. **D3** 点检通知删除（默认）还是保留？
-4. **D4** 短信仅阿里云（默认）还是阿里云+腾讯云？
-5. **D5** 编码去 `tpl_` 前缀 + 日志列改 `biz_type`（默认）还是保守保留旧命名？
-6. **D6** 渠道定时健康检查保留（默认）还是删除？
-7. **D7** 自动指派是否也发派单通知（默认发）？
-8. **D8** v5 两个未 push 提交不回滚、v6 直接裁剪（默认）是否认可？
+D1-D8 已全部确认（见第 0 节），本 spec 即为定稿设计。下一步按 superpowers 流程：
 
-> 确认后：本 spec 按答复修订定稿并提交；随后进入 `writing-plans` 产出可执行实施计划（或按用户习惯直接走 SDD 任务派发），**在此之前不写实现代码**。
+1. 本 spec 修订提交（docs commit，不 push）；
+2. 重读 `writing-plans` 技能，产出 `docs/superpowers/plans/2026-12-09-notify-simplify-v6.md`（P1-P4 任务级实施计划，含每步文件、测试与验证命令）；
+3. 计划经用户确认后再进入编码（或按用户习惯走 SDD 任务派发）。

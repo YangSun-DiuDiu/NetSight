@@ -7,8 +7,8 @@ import lombok.EqualsAndHashCode;
 
 /**
  * 通知路由规则（自动发送策略）
- * 管理员配置：事件类型 → 触发条件 → 接收人策略 → 绑定场景编码
- * 事件中心按 event_type 匹配规则，实现业务与通道解耦
+ * 管理员配置：事件类型（仅 device_offline）→ 接收人策略 → 绑定一个消息模板（1:1）。
+ * 渠道由模板行 channel_id 决定，规则不直接选渠道。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -21,20 +21,14 @@ public class NotificationRule extends BaseEntity {
     /** 规则名称 */
     private String ruleName;
 
-    /** 关联事件类型 */
+    /** 关联事件类型（v6 仅允许 device_offline） */
     private String eventType;
 
-    /** 触发条件表达式 JSON（如 {"severity":"critical"}，空=全部匹配） */
-    private String conditionJson;
+    /** 绑定的消息模板ID（notification_template.id，1:1，必填） */
+    private Long templateId;
 
     /** 接收人策略 JSON（如 {"type":"fixed","contactIds":[1,2]}） */
     private String receiverStrategyJson;
-
-    /** 绑定的消息场景编码（message_scene.scene_code） */
-    private String sceneCode;
-
-    /** 绑定的模板渠道类型（与 notification_template.channel_type 精确匹配，如 aliyun_sms/wechat/pushplus） */
-    private String channelType;
 
     /** 是否启用：1启用/0停用 */
     private Integer enabled;

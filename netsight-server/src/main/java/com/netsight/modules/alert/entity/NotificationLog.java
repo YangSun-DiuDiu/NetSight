@@ -29,8 +29,8 @@ public class NotificationLog extends BaseEntity {
     /** 事件类型（快照） */
     private String eventType;
 
-    /** 场景编码（统一模型 tpl_xxx） */
-    private String sceneCode;
+    /** 业务类型编码（device_offline/order_dispatch/login_code） */
+    private String bizType;
 
     /** 发送通道：sms / wechat */
     private String channelType;

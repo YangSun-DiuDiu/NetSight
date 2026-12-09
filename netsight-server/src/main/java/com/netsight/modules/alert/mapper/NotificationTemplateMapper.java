@@ -27,11 +27,12 @@ public interface NotificationTemplateMapper extends BaseMapper<NotificationTempl
                                              @Param("bizType") String bizType);
 
     /**
-     * 按主键查模板（异步线程/跨租户校验用）：绕过多租户拦截器，调用方必须自行校验 tenant_id。
+     * 按主键查模板（异步线程/跨租户校验用）：绕过多租户拦截器（异步线程无登录态），
+     * 但 SQL 显式带 tenantId 条件做租户隔离；调用方仍须校验返回行 tenantId 作为纵深防御。
      */
     @InterceptorIgnore(tenantLine = "true")
-    @Select("SELECT * FROM notification_template WHERE id = #{id} AND del_flag = 0 LIMIT 1")
-    NotificationTemplate selectByIdIgnoreTenant(@Param("id") Long id);
+    @Select("SELECT * FROM notification_template WHERE id = #{id} AND tenant_id = #{tenantId} AND del_flag = 0 LIMIT 1")
+    NotificationTemplate selectByIdIgnoreTenant(@Param("id") Long id, @Param("tenantId") Long tenantId);
 
     /**
      * 取租户覆盖行（绑定具体通道实例）。异步线程无登录态，显式按租户过滤并绕过多租户拦截器。

@@ -1,6 +1,6 @@
-# 消息通知模块极简改造方案 v6.1（渠道 / 模板 / 规则三骨架 + 两类通知）
+# 消息通知模块极简改造方案 v6.2（渠道 / 模板 / 规则三骨架 + 两类通知）
 
-- 文档日期：2026-12-09（v6.1 按用户 2026-12-09 决策修订）
+- 文档日期：2026-12-09（v6.1 按用户 2026-12-09 决策修订；**v6.2 按用户 2026-12-09「按推荐执行」R15 修订：短信物理模板契约数据化到模板行 `render_spec_json`，删除 `SmsTemplateRegistry` 代码常量，见 D9 与 3.2**）
 - 分支：`feature/wechat-mp-full-support`
 - 基线提交：`8ee0d47`（v5 Task1 两个本地未 push 提交 `84a92e5`、`8ee0d47` 之上）
 - 文档状态：**决策已确认，待转 `writing-plans` 出实施计划**（brainstorming 架构设计阶段；计划批准前不写实现代码）
@@ -20,6 +20,7 @@
 | D6 | 渠道后台定时健康检查 `healthCheck`（每 5 分钟，写 `health_status/last_check_time`） | **保留**：它不发消息、不是手动测试，属于渠道实例运维状态。 |
 | **D7** | 派单通知触发点 | **自动指派不发通知（用户拍板）**：删除离线自动建单后自动指派的 afterCommit 通知块（`WorkOrderService:301-325`）；**仅人工派单**（`WorkOrderService:504-518`）发派单通知。自动指派动作本身（轮询分配维修人、回填姓名/时间/状态）保留。 |
 | D8 | v5 未 push 提交 `84a92e5/8ee0d47` | **不回滚历史**，v6 直接在其上裁剪/改写；v5 引入的 `NotificationBusinessType` 等被新注册表取代。 |
+| **D9** | 短信物理模板契约（模板号 / 供应商变量名 / 变量顺序 / 必填性）存放位置（R15，用户 2026-12-09「按推荐执行」拍板） | **数据化到消息模板行 `notification_template.render_spec_json`（sms 族 `{providerTemplateCode, vars:[{provider,source,required}]}` 有序数组），删除 `SmsTemplateRegistry` 全部 Java 常量**；渠道实例 `notify_channel.config_json` 只存账号凭据与 `signName`；`BizVariableRegistry` 保留为业务变量白名单但**移除 `required` 字段**，发送必填唯一权威是模板 spec 的 `vars[].required`；`tenant_id=0` 基线预置平台审核契约、租户覆盖行可按自有阿里云账号覆盖；`device_offline/order_dispatch` 模板号未确认前**留空 + `needs_config=1`，不猜号**（`login_code` 用已确认 `SMS_512231197`）；旧 `paramMap` 形态由 v1.5.0 迁移归一化为 `vars[]`，不做双格式兼容。 |
 
 补充口径（默认处理，审阅时未被推翻）：
 
@@ -65,7 +66,7 @@
 - `NotificationTemplateMapper`：`selectSceneTemplate`（24-29 行，`channel_id IS NOT NULL ... LIMIT 1`，当前一个事件实际只走一个渠道实例）、`selectBySceneAndChannel`（81-87 行）、`selectEnabledByScene`（90-95 行，列同场景全部绑定行）、`selectOverrideByChannelId/selectOverrideDefault/selectBaseline`、`copyTemplatesFromDefault`（70-75 行，新租户复制租户 1 模板）、`countEnabledSameSceneType`（102-110 行，v5 Task1 新增）。
 - `NotificationTemplateService.addTemplate/updateTemplate`（63-112 行）唯一性校验为 **(tenantId, templateCode)**：同租户同编码至多一行；新增模板强制 `channelId` 非空（64-66、91-93 行）并 `assertChannelUsable`。**v6 保持该唯一性与「一行绑一个渠道实例」不变（D1）**。
 - `MessageTemplateResolver`：租户覆盖行优先、`tenant_id=0` 基线兜底合并，逻辑保留，参数 `sceneCode` 改名 `bizType`。
-- `MessageDictionaryService`：`listScenes/listVariables/preview`；`SmsTemplateRegistry`（86-95 行）硬编码 10 个 `tpl_*` 场景的短信变量骨架。
+- `MessageDictionaryService`：`listScenes/listVariables/preview`；`SmsTemplateRegistry`（109 行，6 Entry / 10 个 `tpl_*` 场景键）硬编码短信物理模板号与变量映射——**v6.2（R15/D9）起删除该类，契约迁至模板行 `render_spec_json`，目标设计见 3.2**。
 - 接口：`NotificationTemplateController` `GET /scenes`（82-85）、`GET /variables`（91-94）、`POST /preview`（99-103）。
 
 ### 2.3 规则层（含历史列变迁，D1 关键事实）
@@ -161,7 +162,7 @@
 - **渠道族**：模板 `channel_type` 只允许 `sms/wechat/pushplus`（族类型）；实例类型 `aliyun_sms/wechat/pushplus` 经 `familyOf` 归一化后必须与模板族一致，不一致拒绝发送并落失败日志（沿用现有校验）。
 - **唯一性（保持现状，D1）**：同租户同业务类型（`tenant_id + template_code`）至多一行模板；该行绑定一个渠道实例。租户要换渠道，编辑该行的 `channel_id` 即可，不新增行。`addTemplate/updateTemplate` 现有 `(tenantId, templateCode)` 重复校验保留；v5 Task1 新增的 `countEnabledSameSceneType`（按 code+channelType 计数）在 1:1:1 模型下无调用方，实施时 grep 确认后删除。
 - **删除保护**：模板被某条规则 `template_id` 引用时禁止删除（提示先解除规则绑定），避免规则悬空。
-- **变量注册表 `BizVariableRegistry`（替代 `message_variable` 表与 `SmsTemplateRegistry` 中的场景条目）**：
+- **业务变量目录 `BizVariableRegistry`（代码白名单，替代 `message_variable` 表）**：只描述每个 bizType 允许的规范变量（snake_case 键、中文名、类型、示例、说明），**不再携带 `required` 字段**——必填性属于供应商物理模板契约，唯一权威是模板行 `render_spec_json.vars[].required`（R15/D9）。
 
 | bizType | 变量（snake_case） |
 |---|---|
@@ -169,9 +170,27 @@
 | `order_dispatch` | `order_no`、`repairer_name`、`fault_desc`、`device_name`、`device_ip`、`device_type`、`location`、`content`、`tenant_name`、`time` |
 | `login_code` | `code`、`expire_minutes`、`phone_masked` |
 
-  公共变量 `tenant_name/severity_text/event_state/time` 继续由 `MessageContextFactory.enrich` 补齐；短信供应商模板号仍存 `render_spec_json.providerTemplateCode`（阿里云）。
-- **渲染**：沿用 `MessageRendererRegistry` + `SmsMessageRenderer/WechatMessageRenderer/PushplusMessageRenderer` + `SpecText` + `MessageTemplateResolver` 基线合并；`LegacyRenderer` 实施时 grep 确认无 `specVersion=1` 模板使用后删除（若仍有存量则保留并在计划中注明）。
-- **模板预览**：`POST /alert/template/preview` 保留，请求体 `sceneCode` 改 `bizType`，只渲染不发送。
+  公共变量 `tenant_name/severity_text/event_state/time` 继续由 `MessageContextFactory.enrich` 补齐。
+- **短信物理模板契约（R15/D9，数据驱动，禁止 Java 常量）**：阿里云控制台审核通过的物理模板（`SMS_xxx` 编号、供应商变量名如 `${deviceName}`、变量个数与顺序、必填性）是**运营数据**，存于短信模板行 `notification_template.render_spec_json`（JSON 列 v1.4.0 已建，列注释即「通道私有渲染参数（短信模板号/微信字段等）」），sms 族结构：
+
+  ```json
+  {
+    "providerTemplateCode": "SMS_512231197",
+    "vars": [
+      {"provider": "code", "source": "code", "required": true}
+    ]
+  }
+  ```
+
+  - `providerTemplateCode`：供应商模板编号，可空；空=未配置，模板置 `needs_config=1`，发送前拦截、渲染器兜底抛「短信供应商模板号未配置」。
+  - `vars`：**有序数组**（JSONArray 保序，顺序即供应商模板变量顺序）；`provider`=供应商侧变量名（如 `deviceName`），`source`=平台 snake_case 规范名（必须是 `BizVariableRegistry.keys(bizType)` 子集），`required`=发送时必填（空值阻断并报缺失变量；可选变量为空则跳过、不进 paramMap）。
+  - 渠道实例 `notify_channel.config_json` **只存账号凭据与 `signName`**（`accessKeyId/accessKeySecret/signName/endpoint`），不存模板号/变量映射；删除 `SmsMessageRenderer` 中 `channelConfig.templateCode` 死回落（`CHANNEL_META` 本就无此字段）与 `SmsTemplateRegistry` 全部常量。
+  - 新增无状态解析类 `message/render/SmsTemplateSpec`（`record SmsTemplateSpec(String providerTemplateCode, List<Var> vars)` + `record Var(String provider,String source,boolean required)` + `static from(String renderSpecJson)`，空/非法 JSON 返回 empty 不抛，**不含任何模板号常量**），供 `SmsMessageRenderer` 与 T6 保存校验共用。
+  - `MessageTemplateResolver.mergeSpec` 对 `vars` 数组按「非空集合整体替换基线、空数组不覆盖基线」处理（与现有 `paramMap/fields` 同策略）；标量 `providerTemplateCode` 维持「覆盖行非空优先、否则继承基线」。
+  - 基线 `tenant_id=0` 三条短信模板行预置平台审核契约：`login_code` 用已确认 `SMS_512231197`（vars: code）；`device_offline`/`order_dispatch` 模板号未确认前**只写 vars 映射、`providerTemplateCode` 留空并 `needs_config=1`，不猜号**（device 映射 deviceName/deviceIp/time 必填 + location/tenantName 可选；order 映射 orderNo/repairerName/deviceName/deviceIp 必填，最终以申请到的供应商模板为准）；租户覆盖行 spec 为空时经 mergeSpec 继承基线，租户用自有阿里云账号时在覆盖行填本账号模板号与映射（模板号账号隔离）。
+  - 旧 `paramMap` 形态（v1.4.0 种子 `{providerTemplateCode,paramMap:{code:code}}`）由 v1.5.0 迁移脚本幂等归一化为 `vars[]`，**不做双格式兼容**（v1.5.0 未发布、T19 未跑）；T19 执行前先在 115 只读盘点存量短信模板行 `render_spec_json` 实际内容（有无租户自配 paramMap/模板号）。
+- **渲染**：沿用 `MessageRendererRegistry` + `SmsMessageRenderer/WechatMessageRenderer/PushplusMessageRenderer` + `SpecText` + `MessageTemplateResolver` 基线合并；`SmsMessageRenderer` 改为从 `template.getRenderSpecJson()` 经 `SmsTemplateSpec` 取模板号与有序变量映射，`signName` 仍取自渠道配置；`LegacyRenderer` 实施时 grep 确认无 `specVersion=1` 模板使用后删除（若仍有存量则保留并在计划中注明）。
+- **模板预览**：`POST /alert/template/preview` 保留，请求体 `sceneCode` 改 `bizType`，只渲染不发送；预览渲染器同样走 spec 契约。
 
 ### 3.3 规则 Rule（`notification_rule`）
 
@@ -259,7 +278,8 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 | 文件 | 职责 |
 |---|---|
 | `modules/alert/message/BizTypeRegistry.java` | 业务类型白名单：`device_offline/order_dispatch/login_code`；`bizTypeOf(eventType)` 归一化（`gateway_offline→device_offline`）；`allowedFamilies(bizType)`；`variables(bizType)`；`isSystemBuiltin(bizType)` |
-| `modules/alert/message/BizVariableRegistry.java` | 三业务变量元数据（名称/类型/示例/说明/是否必填），替代 `message_variable` 表与 `SmsTemplateRegistry` 场景条目；供模板页变量面板与短信渲染校验 |
+| `modules/alert/message/BizVariableRegistry.java` | 三业务变量白名单元数据（键/中文名/类型/示例/说明，**R15 移除 `required` 字段**），替代 `message_variable` 表；供模板页变量面板、T8 `biz-variables` 接口与短信 spec 的 source 白名单校验 |
+| `modules/alert/message/render/SmsTemplateSpec.java` | **R15 新增**：短信物理模板契约不可变模型 + `from(renderSpecJson)` 解析（模板号 + 有序 vars），无模板号常量；渲染器与 T6 保存校验共用 |
 | `sql/netsight-upgrade-v1.5.0-notify-simplify-v6.sql` | 幂等迁移脚本（见第 8 节） |
 
 ### 5.2 修改（保留并瘦身/改名）
@@ -273,12 +293,12 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 | `message/MessageContextFactory.java` | 入参 `scene` → `bizType`，公共变量补齐逻辑不变 |
 | `message/MessagePreviewRequest.java` | `sceneCode` → `bizType` |
 | `mapper/NotificationTemplateMapper.java` | `selectSceneTemplate`→`selectBoundTemplate`（单条，验证码/派单/兜底用，SQL 不变仅改名与参数名）；`selectEnabledByScene` 若仅 fan-out 设想使用则删除（grep 确认）；`countEnabledSameSceneType`（v5 新增）无调用方则删除；其余方法参数名 `sceneCode`→`bizType`，SQL 不变 |
-| `service/NotificationTemplateService.java` | 唯一性保持 `(tenant,templateCode)`；新增 bizType 白名单与渠道族白名单校验；**删除保护：被规则 `template_id` 引用时禁止删除**；`preview` 入参改名；移除对 scene 字典的依赖（若有） |
+| `service/NotificationTemplateService.java` | 唯一性保持 `(tenant,templateCode)`；新增 bizType 白名单与渠道族白名单校验；**删除保护：被规则 `template_id` 引用时禁止删除**；`preview` 入参改名；移除对 scene 字典的依赖（若有）；**R15 新增短信 spec 保存校验（T6）**：sms 族 `specVersion=2` 行启用（enabled=1）时 `providerTemplateCode` 必填，否则只能存 `needs_config=1` 草稿；`vars[].source` 必须 ∈ `BizVariableRegistry.keys(bizType)`、`provider` 非空、provider/source 不重复，错误中文定位到具体变量行 |
 | `service/NotificationRuleService.java` | 注入 `NotificationTemplateMapper`；删 `sceneMapper/validateScene/parseCondition`；`addRule/updateRule` 增加 `templateId` 绑定校验（见 3.3）与 eventType 白名单；`parseContactIds` 保留；`validateDuplicateEnabled` 保留 |
 | `service/EventCenterService.java` | 删手动发送三方法、`EVENT_SCENE_MAP`、`resolveScene`；`asyncProcess` 按 4.1 重写（bizType 归一化、规则匹配仅 eventType、**按 `rule.templateId` 加载模板单次发送**、恢复清键保留）；`pageEvent/pageOperationLog` 保留；去重 key 改 bizType |
 | `message/MessageDispatchService.java` | 删 `dispatch(ctx,contacts,channelIds)` 手动入口及仅其使用的 `dispatchOne`（grep 确认）；`dispatchByScene` 拆为：①`dispatchByBizType(tenantId,bizType,contacts,...)`（派单/验证码外的业务入口，内部 `selectBoundTemplate` 取唯一模板）②`dispatchWithTemplate(template,ctx,contacts)`（事件中心按规则模板直发，复用现有 `dispatchOneChannelWithTemplate` 私有链路）；`dispatchDirect` 保留；重试/日志快照链路保留 |
 | `message/MessageTemplateResolver.java` | 参数 `sceneCode`→`bizType`，合并逻辑不变 |
-| `message/SmsTemplateRegistry.java` | 裁剪为 `login_code/device_offline/order_dispatch` 三组变量（删 recovered/cpu/line/mem/inspection/stock/manual 条目与常量）；变量元数据与 `BizVariableRegistry` 对齐，避免双份事实（实施时二选一：注册表为唯一来源，本类仅保留供应商模板号映射） |
+| `message/SmsTemplateRegistry.java` | **R15 整个删除（T4）**：6 Entry / 10 场景键 / `SCENE_MAP` / `resolve` / `varsOf` 全部移除，禁止保留任何 `SMS_xxx` 模板号或变量映射常量；物理契约改由模板行 `render_spec_json` 承载，解析见新增 `render/SmsTemplateSpec.java` |
 | `message/MessageDictionaryService.java` | 删 `listScenes/listVariables/overlayRegistry/loadDbVariables/collect`；`preview` 迁入 `NotificationTemplateService` 或本类瘦身为仅预览；删除对 `MessageSceneMapper/MessageVariableMapper` 的依赖 |
 | `controller/NotificationTemplateController.java` | 删 `GET /scenes`、`GET /variables`；新增 `GET /biz-variables?bizType=`；`POST /preview` 入参改名 |
 | `controller/AlertEventController.java` | 删 `manual` 方法、`castLongList`（若仅 manual 使用）、`NotifyChannelMapper` 注入（若仅 manual 使用）；保留 list/operation-log |
@@ -354,7 +374,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 - 删测试按钮（126 行）、测试弹窗（226-265 行）、test 相关 data（299、330-364 行）、`handleTest/submitTest/onTestClosed`（527-562 行）、测试相关样式。
 - 删 `api/alert/channel.js` 的 `testChannel`（38-41 行）。
-- 渠道类型下拉/动态表单由 `/alert/channel/meta` 驱动，后端裁剪后自动只剩 3 类；确认新增表单对 `aliyun_sms/wechat/pushplus` 三类字段（短信签名/模板号、公众号 appId/appSecret/templateId、PushPlus token）渲染正确。
+- 渠道类型下拉/动态表单由 `/alert/channel/meta` 驱动，后端裁剪后自动只剩 3 类；确认新增表单对 `aliyun_sms/wechat/pushplus` 三类字段（**渠道页只配短信签名 `signName` 与 AccessKey 凭据；短信模板号与有序变量映射在模板页配置（R15/D9），渠道页不出现模板号字段**、公众号 appId/appSecret/templateId、PushPlus token）渲染正确。
 - 保留列表、新增、编辑、启停、删除、健康状态列。
 
 ### 7.2 `views/alert/template/index.vue` + `api/alert/template.js`
@@ -410,6 +430,12 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
    - 删除非保留业务模板：`DELETE FROM notification_template WHERE template_code IN ('tpl_device_line','tpl_device_recovered','tpl_device_cpu_high','tpl_device_mem_high','tpl_stock_low','tpl_manual','tpl_inspection_dispatch','device_line','device_recovered','device_cpu_high','device_mem_high','stock_low','manual','inspection_dispatch');`（同时兼容已去前缀与未去前缀两种状态，保证重跑幂等）。
    - 幂等补齐基线：对 `device_offline/order_dispatch` × `sms/wechat/pushplus` 共 6 行、`login_code` × `sms` 1 行，用 `INSERT ... SELECT ... WHERE NOT EXISTS` 从现有同业务行复制文案，或在脚本中内置最小可用文案（实施时以 v1.4.1 基线文案为准，不新造文案）；`tenant_id=0, channel_id=NULL, enabled=1, del_flag=0`。
    - 租户 1 补齐：若租户 1 缺三业务模板行，按基线复制（`copyTemplatesFromDefault` 逻辑的 SQL 版），保证新租户复制源完整。
+   - **R15 短信物理模板契约种子与归一化（D9，幂等，T19 落地；具体 SQL 在 T19 简报给出，先 SELECT 盘点再 UPDATE）**：
+     1. 执行前在 115 只读盘点：`SELECT id,tenant_id,template_code,channel_type,enabled,needs_config,render_spec_json FROM notification_template WHERE channel_type='sms' AND del_flag=0;`，记录是否存在租户自配 `paramMap`/`providerTemplateCode`，盘点结果写入 T19 报告；
+     2. 基线 `tenant_id=0` 三业务 sms 行（login_code/device_offline/order_dispatch）补齐 `render_spec_json`：`login_code` = `{"providerTemplateCode":"SMS_512231197","vars":[{"provider":"code","source":"code","required":true}]}`；`device_offline` = 模板号留空 + vars（deviceName/deviceIp/time 必填，location/tenantName 可选）；`order_dispatch` = 模板号留空 + vars（orderNo/repairerName/deviceName/deviceIp 必填）；仅处理 tenant_id=0 基线行与 spec 为空/旧 paramMap 形态行，**不得覆盖租户覆盖行已有非空契约**，语句可重复执行；
+     3. 旧 `paramMap` 形态归一化：对 sms 行 `render_spec_json` 含 `paramMap` 且不含 `vars` 的，按已知映射转换为有序 `vars[]` 并保留 `providerTemplateCode`；无法确定映射的行不猜，只置 `needs_config=1` 并在 T19 报告列出；
+     4. 缺 `providerTemplateCode` 的**启用中** sms 模板行置 `needs_config=1`（基线 device/order 与任何租户未配号行），停用行不动；
+     5. 迁移后用 8.5 第 6 条查询输出 sms 行模板号/vars/needs_config 分布。
 4. **规则收敛与模板绑定（D1）**：
    - `DELETE FROM notification_rule WHERE event_type <> 'device_offline' OR event_type IS NULL;`（仅保留设备离线规则；`gateway_offline` 不单独建规则，归一化后命中 device_offline 规则）。
    - **加回模板绑定列**：`ALTER TABLE notification_rule ADD COLUMN template_id BIGINT DEFAULT NULL COMMENT '绑定的消息模板ID（notification_template.id，1:1）' AFTER event_type;`（列不存在时执行，幂等）。
@@ -462,6 +488,14 @@ LEFT JOIN notification_template t ON t.id=r.template_id
 WHERE r.del_flag=0 AND r.enabled=1 AND r.template_id IS NOT NULL
   AND (t.id IS NULL OR t.tenant_id<>r.tenant_id OR t.channel_id IS NULL
        OR t.enabled<>1 OR t.del_flag<>0 OR t.template_code<>'device_offline');
+-- 7) R15 短信物理模板契约：sms 行模板号/vars/needs_config 分布（device/order 未配号属预期，需 needs_config=1）
+SELECT id, tenant_id, template_code, enabled, needs_config,
+       JSON_UNQUOTE(JSON_EXTRACT(render_spec_json,'$.providerTemplateCode')) AS provider_code,
+       JSON_LENGTH(JSON_EXTRACT(render_spec_json,'$.vars')) AS vars_len,
+       JSON_CONTAINS_PATH(render_spec_json,'one','$.paramMap') AS has_legacy_parammap
+FROM notification_template
+WHERE channel_type='sms' AND del_flag=0
+ORDER BY tenant_id, template_code, id;
 ```
 
 ---
@@ -479,13 +513,13 @@ WHERE r.del_flag=0 AND r.enabled=1 AND r.template_id IS NOT NULL
   - `NotificationRuleServiceTest`：eventType 白名单拒绝非 device_offline；**templateId 校验（不存在/跨租户/非 device_offline/未绑实例/停用分别拒绝）**；同租户同事件唯一启用；接收人策略解析；scene/condition 字段已不存在。
   - `NotificationTemplateServiceTest`：同租户同业务唯一（跨族也不允许第二行，D1）；必须绑实例；渠道可用性校验；bizType/族白名单；**被规则引用时禁止删除**；预览不发送。
   - `NotifyChannelServiceTest`：meta 仅 3 类；`testChannel` 用例删除；CRUD/加密/`resolveChannels`/OAuth 解析/健康检查保留用例。
-  - `SmsTemplateRegistryTest`：仅 3 业务条目，变量与 `BizVariableRegistry` 一致。
+  - `SmsTemplateSpecTest`（R15 替代原 `SmsTemplateRegistryTest` 设想，该测试类本就不存在）：解析 `render_spec_json` 的模板号与有序 vars（provider/source/required）、空/非法 JSON 返回 empty、`vars` 空数组不覆盖基线的合并语义；`RendererTest` 短信用例改为 **spec 驱动**（模板号/变量映射来自模板行，渠道配置仅 `signName`），覆盖必填缺失阻断、可选为空跳过、参数顺序保序、缺模板号拦截、缺签名拦截；`BizVariableRegistryTest` 移除全部 required 断言（白名单键集合断言保留）。
   - `WorkOrderServiceTest`（D7）：
     - 原 255-279 行「自动指派并通知」用例：`verify(notifier).notifyRepairer(...)` 改为 `verify(notifier, never()).notifyRepairer(any(), any())`，并保留自动指派字段断言（repairerId/name/dispatchTime/status=1）；
     - 原 300-332 行 `notifyFailureDoesNotRollBackAutoCreatedOrder` 用例**删除**（自动路径已无通知调用，该用例失去意义）；
     - 281-298 行未命中用例保留（`never()` 断言不变）；
     - 新增/补充人工派单 `dispatch(...)` 用例：事务 afterCommit 触发 `notifyRepairer`（纯单测无事务上下文时按现有代码结构评估：人工派单方法无条件注册同步，需用 `TransactionSynchronizationManager` 静态 mock 或在计划中改为与自动路径一致的「无事务直接执行」兜底，实施时选定并在计划注明）。
-- **删除**：`InspectionNotifierTest`、`MessageDictionaryServiceTest`（或改造为 `BizVariableRegistryTest`）、`NotificationBusinessTypeTest`；`MessageContextTest/MessageContextFactoryTest/RendererTest` 随改名与裁剪调整；`InspectionService*Test` 中 Notifier mock 与验证删除。
+- **删除/改造**：`InspectionNotifierTest`、`NotificationBusinessTypeTest` 删除；`MessageDictionaryServiceTest` **改造保留**（删除两个字典合并用例与 mapper mock，保留 4 个 preview 用例并改为 spec 驱动夹具，R15）；`MessageContextTest/MessageContextFactoryTest/RendererTest` 随改名与 spec 化调整；`InspectionService*Test` 中 Notifier mock 与验证删除。
 - **全量门禁**：`mvn test` 全绿（`D:\DevTools\apache-maven-3.9.6\bin\mvn.cmd`，先 `cd netsight-server`，根目录无聚合 pom）。
 
 ### 9.2 前端

@@ -29,8 +29,11 @@ class BizTypeRegistryTest {
         assertFalse(BizTypeRegistry.isSupported("tpl_manual"));
         assertEquals(List.of("sms", "wechat", "pushplus"),
                 BizTypeRegistry.allowedFamilies("device_offline"));
+        assertEquals(List.of("sms", "wechat", "pushplus"),
+                BizTypeRegistry.allowedFamilies("order_dispatch"));
         assertEquals(List.of("sms"), BizTypeRegistry.allowedFamilies("login_code"));
         assertTrue(BizTypeRegistry.allowedFamilies("not_exist").isEmpty());
+        assertTrue(BizTypeRegistry.allowedFamilies(null).isEmpty());
     }
 
     @Test

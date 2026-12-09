@@ -49,6 +49,9 @@ public final class BizTypeRegistry {
     }
 
     public static List<String> allowedFamilies(String bizType) {
+        if (bizType == null) {
+            return List.of();
+        }
         return FAMILIES.getOrDefault(bizType, List.of());
     }
 

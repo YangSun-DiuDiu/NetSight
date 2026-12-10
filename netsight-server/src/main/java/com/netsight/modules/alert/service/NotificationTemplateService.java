@@ -12,13 +12,18 @@ import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.alert.message.BizTypeRegistry;
+import com.netsight.modules.alert.message.BizVariableRegistry;
+import com.netsight.modules.alert.message.render.SmsTemplateSpec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -69,6 +74,8 @@ public class NotificationTemplateService {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "模板必须绑定通道实例（channelId 不能为空）");
         }
         validateBizTypeAndFamily(template.getTemplateCode(), template.getChannelType());
+        validateSmsSpecOnSave(template.getTemplateCode(), template.getChannelType(),
+                template.getEnabled(), template.getSpecVersion(), template.getRenderSpecJson(), template);
         validateWechatContent(template.getChannelType(), template.getContent());
         if (SecurityUtils.isSuperAdmin()) {
             if (template.getTenantId() == null) {
@@ -107,6 +114,12 @@ public class NotificationTemplateService {
                 ? template.getTemplateCode() : exist.getTemplateCode();
         String effectiveChannelType = StringUtils.hasText(template.getChannelType())
                 ? template.getChannelType() : exist.getChannelType();
+        // R19 短信校验的有效字段：入参缺省/空白时回落原记录，避免部分更新绕过保存校验
+        Integer effectiveEnabled = template.getEnabled() != null ? template.getEnabled() : exist.getEnabled();
+        Integer effectiveSpecVersion = template.getSpecVersion() != null
+                ? template.getSpecVersion() : exist.getSpecVersion();
+        String effectiveRenderSpecJson = StringUtils.hasText(template.getRenderSpecJson())
+                ? template.getRenderSpecJson() : exist.getRenderSpecJson();
         // 系统内置模板（login_code）：旧行或生效编码命中即锁定编码与渠道族，防止改名绕过
         boolean builtin = BizTypeRegistry.isSystemBuiltin(exist.getTemplateCode())
                 || BizTypeRegistry.isSystemBuiltin(effectiveCode);
@@ -119,6 +132,8 @@ public class NotificationTemplateService {
             }
         }
         validateBizTypeAndFamily(effectiveCode, effectiveChannelType);
+        validateSmsSpecOnSave(effectiveCode, effectiveChannelType, effectiveEnabled,
+                effectiveSpecVersion, effectiveRenderSpecJson, template);
         Long duplicateCount = templateMapper.selectCount(new LambdaQueryWrapper<NotificationTemplate>()
                 .eq(NotificationTemplate::getTemplateCode, effectiveCode)
                 .eq(NotificationTemplate::getTenantId, exist.getTenantId())
@@ -181,6 +196,106 @@ public class NotificationTemplateService {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
                     "模板渠道类型[" + channelType + "]不被业务类型[" + templateCode + "]允许");
         }
+    }
+
+    /**
+     * R19 短信模板保存校验（仅保存期，不改动 SmsTemplateSpec/渲染/发送链路）。
+     * <p>触发：channelType=sms 且（specVersion=2 或 renderSpecJson 非空白）；wechat/pushplus 直接放行。
+     * <ul>
+     *   <li>启用行（enabled null 按启用 fail-closed）必须有供应商模板号，否则拒绝；草稿 enabled=0 允许空号，
+     *       且入参 needsConfig 为 null 时自动置 1（显式传值不覆盖）。</li>
+     *   <li>vars 逐行诊断：provider/source 非空、source 命中 BizVariableRegistry 白名单、provider/source 不重复，
+     *       错误信息带“第 N 行”与实际值。SmsTemplateSpec.from 会静默跳过空白行，故这里用 ObjectMapper 读原始 JsonNode。</li>
+     * </ul>
+     *
+     * @param target 待持久化实体（add 为入参实体；update 为入参实体，草稿 needsConfig 回写后随 updateById 落库）
+     */
+    private void validateSmsSpecOnSave(String bizType, String channelType, Integer enabled,
+                                       Integer specVersion, String renderSpecJson,
+                                       NotificationTemplate target) {
+        if (!"sms".equals(channelType)) {
+            return;
+        }
+        boolean specV2 = specVersion != null && specVersion == 2;
+        boolean hasSpecJson = StringUtils.hasText(renderSpecJson);
+        if (!specV2 && !hasSpecJson) {
+            return;
+        }
+
+        boolean draft = enabled != null && enabled == 0;
+
+        // 1) 供应商模板号：启用行 fail-closed（含非法 JSON/空号）；草稿允许空号并标记待配置
+        SmsTemplateSpec spec = SmsTemplateSpec.from(renderSpecJson);
+        if (!spec.hasTemplateCode()) {
+            if (draft) {
+                if (target != null && target.getNeedsConfig() == null) {
+                    target.setNeedsConfig(1);
+                }
+            } else {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信供应商模板号未配置：请先在阿里云审核通过后填写 SMS_xxx，或先停用/存为待配置草稿");
+            }
+        }
+
+        // 2) vars 逐行校验（renderSpecJson 空白时无需解析）
+        if (!hasSpecJson) {
+            return;
+        }
+        JsonNode root;
+        try {
+            root = objectMapper.readTree(renderSpecJson);
+        } catch (Exception e) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "短信模板渲染参数 JSON 不合法");
+        }
+        if (root == null || !root.has("vars") || root.get("vars").isNull()) {
+            return;
+        }
+        JsonNode vars = root.get("vars");
+        if (!vars.isArray()) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "短信模板变量 vars 必须是数组");
+        }
+
+        Set<String> allowedSources = BizVariableRegistry.keys(bizType);
+        Set<String> seenProviders = new HashSet<>();
+        Set<String> seenSources = new HashSet<>();
+        int row = 0;
+        for (JsonNode item : vars) {
+            row++;
+            if (item == null || !item.isObject()) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行必须是对象");
+            }
+            String provider = textOf(item.get("provider")).trim();
+            String source = textOf(item.get("source")).trim();
+            if (provider.isEmpty()) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行供应商变量名(provider)不能为空");
+            }
+            if (source.isEmpty()) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行变量来源(source)不能为空");
+            }
+            if (!allowedSources.contains(source)) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行变量来源[" + source + "]不在业务类型[" + bizType
+                                + "]允许的变量白名单内");
+            }
+            if (!seenProviders.add(provider)) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行供应商变量名[" + provider + "]重复");
+            }
+            if (!seenSources.add(source)) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                        "短信模板变量第 " + row + " 行变量来源[" + source + "]重复");
+            }
+        }
+    }
+
+    private static String textOf(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return "";
+        }
+        return node.asText();
     }
 
     /**

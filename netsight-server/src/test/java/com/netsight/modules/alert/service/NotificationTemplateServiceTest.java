@@ -20,6 +20,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -376,6 +377,113 @@ class NotificationTemplateServiceTest {
         verify(templateMapper).insert(captor.capture());
         assertEquals(34L, captor.getValue().getTenantId());
         verify(notifyChannelService).assertChannelUsable(7L, 34L);
+    }
+
+    // ---------- R19 短信模板保存校验（T6b） ----------
+
+    private NotificationTemplate smsTemplate(Integer enabled, Integer specVersion, String renderSpecJson) {
+        NotificationTemplate template = new NotificationTemplate();
+        template.setTenantId(7L);
+        template.setChannelType("sms");
+        template.setChannelId(7L);
+        template.setTemplateCode("device_offline");
+        template.setEnabled(enabled);
+        template.setSpecVersion(specVersion);
+        template.setRenderSpecJson(renderSpecJson);
+        return template;
+    }
+
+    @Test
+    void rejectsEnabledSmsSpecWithoutProviderCode() {
+        NotificationTemplate template = smsTemplate(1, 2, "{\"vars\":[]}");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addTemplate(template));
+
+        assertTrue(exception.getMessage().contains("短信供应商模板号未配置"), exception.getMessage());
+        verify(templateMapper, never()).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void draftSmsSpecWithoutCodeSavedWithNeedsConfig() {
+        NotificationTemplate template = smsTemplate(0, 2, "{\"vars\":[]}");
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        service.addTemplate(template);
+
+        ArgumentCaptor<NotificationTemplate> captor = ArgumentCaptor.forClass(NotificationTemplate.class);
+        verify(templateMapper).insert(captor.capture());
+        assertEquals(1, captor.getValue().getNeedsConfig());
+        assertEquals(0, captor.getValue().getEnabled());
+    }
+
+    @Test
+    void rejectsSmsVarSourceOutsideWhitelist() {
+        String json = "{\"providerTemplateCode\":\"SMS_512061244\",\"vars\":["
+                + "{\"provider\":\"x\",\"source\":\"not_a_real_var\"}]}";
+        NotificationTemplate template = smsTemplate(1, 2, json);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addTemplate(template));
+
+        assertTrue(exception.getMessage().contains("第 1 行"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("白名单"), exception.getMessage());
+        verify(templateMapper, never()).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void rejectsDuplicateSmsProviderAndSource() {
+        // 子场景①：provider 重复（source 不同）
+        String duplicateProvider = "{\"providerTemplateCode\":\"SMS_512061244\",\"vars\":["
+                + "{\"provider\":\"deviceName\",\"source\":\"device_name\"},"
+                + "{\"provider\":\"deviceName\",\"source\":\"device_ip\"}]}";
+        NotificationTemplate first = smsTemplate(1, 2, duplicateProvider);
+        ServiceException providerEx = assertThrows(ServiceException.class,
+                () -> service.addTemplate(first));
+        // 简报规则 4d 逐字文案为“供应商变量名[xxx]重复”（不含英文 token），故按文案中的字段标签断言以区分 provider 重复
+        assertTrue(providerEx.getMessage().contains("重复"), providerEx.getMessage());
+        assertTrue(providerEx.getMessage().contains("供应商变量名"), providerEx.getMessage());
+
+        // 子场景②：source 重复（provider 不同）
+        String duplicateSource = "{\"providerTemplateCode\":\"SMS_512061244\",\"vars\":["
+                + "{\"provider\":\"deviceName\",\"source\":\"device_name\"},"
+                + "{\"provider\":\"deviceName2\",\"source\":\"device_name\"}]}";
+        NotificationTemplate second = smsTemplate(1, 2, duplicateSource);
+        ServiceException sourceEx = assertThrows(ServiceException.class,
+                () -> service.addTemplate(second));
+        // 简报规则 4e 逐字文案为“变量来源[xxx]重复”（不含英文 token），故按文案中的字段标签断言以区分 source 重复
+        assertTrue(sourceEx.getMessage().contains("重复"), sourceEx.getMessage());
+        assertTrue(sourceEx.getMessage().contains("变量来源"), sourceEx.getMessage());
+
+        verify(templateMapper, never()).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void acceptsValidSmsSpec() {
+        String json = "{\"providerTemplateCode\":\"SMS_512061244\",\"vars\":["
+                + "{\"provider\":\"deviceName\",\"source\":\"device_name\"},"
+                + "{\"provider\":\"deviceIp\",\"source\":\"device_ip\"},"
+                + "{\"provider\":\"time\",\"source\":\"time\"}]}";
+        NotificationTemplate template = smsTemplate(1, 2, json);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        service.addTemplate(template);
+
+        verify(templateMapper, times(1)).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void wechatRowNotSubjectToSmsSpecValidation() {
+        // 故意携带空模板号 + 非法 vars 的短信 spec，wechat 族必须直接放行到既有微信校验
+        NotificationTemplate template = smsTemplate(1, 2,
+                "{\"providerTemplateCode\":\"\",\"vars\":[{\"provider\":\"\",\"source\":\"bad\"}]}");
+        template.setChannelType("wechat");
+        template.setContent(VALID_WECHAT_CONTENT);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        service.addTemplate(template);
+
+        verify(templateMapper, times(1)).insert(any(NotificationTemplate.class));
     }
 
     private void loginAs(Long tenantId, boolean superAdmin) {

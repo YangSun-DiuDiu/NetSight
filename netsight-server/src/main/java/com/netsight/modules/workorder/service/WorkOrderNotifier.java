@@ -2,6 +2,7 @@ package com.netsight.modules.workorder.service;
 
 import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.entity.NotificationLog;
+import com.netsight.modules.alert.message.BizTypeRegistry;
 import com.netsight.modules.alert.message.MessageContext;
 import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.alert.service.NotificationContactService;
@@ -14,6 +15,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,13 +30,15 @@ import java.util.List;
 @RequiredArgsConstructor
 public class WorkOrderNotifier {
 
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private final MessageDispatchService dispatchService;
     private final SysTenantMapper tenantMapper;
     private final NotificationContactService contactService;
 
     /**
-     * 派单自动通知：场景 tpl_order_dispatch，变量统一 snake_case。
-     * 由 WorkOrderService.dispatch / autoCreateFromEvent 的 afterCommit 回调调用——
+     * 派单自动通知：业务类型 order_dispatch，变量统一 snake_case。
+     * 由 WorkOrderService.dispatch 人工派单的 afterCommit 回调调用（D7：自动指派不再发通知）——
      * 事务已提交，HTTP 发送失败不回滚工单。
      * <p>不设 jumpUrl：跳转行为由模板行/通道 config 决定，避免 H5 路径口径漂移。
      */
@@ -64,7 +69,7 @@ public class WorkOrderNotifier {
             String faultDesc = StringUtils.hasText(order.getDescription()) ? order.getDescription()
                     : ("设备" + ("offline".equals(order.getFaultType()) ? "离线" : "链路异常"));
 
-            MessageContext ctx = MessageContext.builder("tpl_order_dispatch", order.getTenantId(), order.getOrderNo())
+            MessageContext ctx = MessageContext.builder(BizTypeRegistry.ORDER_DISPATCH, order.getTenantId(), order.getOrderNo())
                     .title("工单派单通知")
                     .severity("warning")
                     .put("order_no", order.getOrderNo())
@@ -76,9 +81,12 @@ public class WorkOrderNotifier {
                     .put("location", order.getDeviceLocation() == null ? "" : order.getDeviceLocation())
                     .put("content", order.getDescription() == null ? "" : order.getDescription())
                     .put("tenant_name", resolveTenantName(order.getTenantId()))
+                    .put("time", order.getDispatchTime() != null
+                            ? order.getDispatchTime().format(TIME_FMT)
+                            : LocalDateTime.now().format(TIME_FMT))
                     .build();
 
-            List<NotificationLog> logs = dispatchService.dispatchByScene(ctx, contacts);
+            List<NotificationLog> logs = dispatchService.dispatchByBizType(ctx, contacts);
             log.info("工单[{}]派单通知已发送，日志{}条", order.getOrderNo(), logs.size());
         } catch (Exception e) {
             log.error("工单[{}]派单通知异常: {}", order.getOrderNo(), e.getMessage(), e);

@@ -6,8 +6,6 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.netsight.common.core.PageResult;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
-import com.netsight.modules.alert.entity.EventRecord;
-import com.netsight.modules.alert.service.EventCenterService;
 import com.netsight.modules.spare.entity.SparePart;
 import com.netsight.modules.spare.entity.SparePartRecord;
 import com.netsight.modules.spare.mapper.SparePartMapper;
@@ -21,9 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import tools.jackson.databind.ObjectMapper;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -42,13 +38,11 @@ import java.util.concurrent.ThreadLocalRandom;
 public class SparePartService {
 
     private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final SparePartMapper partMapper;
     private final SparePartRecordMapper recordMapper;
     private final WorkOrderPartMapper orderPartMapper;
     private final WorkOrderMapper workOrderMapper;
-    private final EventCenterService eventCenterService;
 
     /**
      * 备件分页（低库存标记 lowStock）
@@ -101,8 +95,6 @@ public class SparePartService {
             part.setSafeStock(0);
         }
         partMapper.insert(part);
-        // 初始即低库存预警（方案10.4）
-        checkLowStockAndNotify(part);
         return part.getId();
     }
 
@@ -220,60 +212,6 @@ public class SparePartService {
             op.setUnit(part.getUnit());
             orderPartMapper.insert(op);
             log.info("备件[{}]领用 {} 件绑定工单[{}]", part.getPartNo(), quantity, orderNo);
-        }
-        // 出入库后低库存预警（方案10.4：低于安全库存自动提醒）
-        checkLowStockAndNotify(part);
-    }
-
-    /**
-     * 低库存预警：安全库存>0 且 当前库存<=安全库存 时，向事件中心发送 stock_low 事件
-     * （事件中心按通知规则路由：短信+公众号，5 分钟去重）
-     */
-    private void checkLowStockAndNotify(SparePart part) {
-        try {
-            Integer safeStock = part.getSafeStock();
-            Integer quantity = part.getQuantity();
-            if (safeStock == null || safeStock <= 0 || quantity == null || quantity > safeStock) {
-                return;
-            }
-            EventRecord event = new EventRecord();
-            event.setTenantId(part.getTenantId());
-            event.setEventType("stock_low");
-            event.setEventSource("spare");
-            event.setSeverity("warning");
-            // 按天去重：同一天同备件只提醒一次（事件中心5分钟去重基础上叠加）
-            event.setBizId("stock_low:" + part.getId() + ":" + LocalDate.now());
-            event.setDeviceName(partName(part));
-            event.setDeviceIp(part.getLocation());
-            event.setDeviceType("spare_part");
-            event.setLocation(part.getLocation());
-            event.setContent("备件[" + partName(part) + "/" + part.getPartNo() + "]当前库存 "
-                    + quantity + " " + part.getUnit() + "，低于安全库存 " + safeStock + " "
-                    + part.getUnit() + "，请及时补货");
-            event.setRuleName("备件库存预警");
-            // 模板渲染变量（labels 合并进 buildVars，下划线/驼峰双写兼容历史模板）
-            try {
-                Map<String, Object> labels = new HashMap<>();
-                labels.put("partName", partName(part));
-                labels.put("part_name", partName(part));
-                labels.put("partNo", part.getPartNo());
-                labels.put("part_no", part.getPartNo());
-                labels.put("partType", part.getPartType() == null ? "" : part.getPartType());
-                labels.put("part_type", part.getPartType() == null ? "" : part.getPartType());
-                labels.put("quantity", quantity);
-                labels.put("unit", part.getUnit() == null ? "" : part.getUnit());
-                labels.put("safeStock", safeStock);
-                labels.put("safe_stock", safeStock);
-                labels.put("location", part.getLocation() == null ? "" : part.getLocation());
-                event.setLabelsJson(OBJECT_MAPPER.writeValueAsString(labels));
-            } catch (Exception ignored) {
-                // 变量序列化失败不影响事件主流程
-            }
-            eventCenterService.receiveEvent(event);
-            log.info("备件[{}]低库存预警触发：库存 {} <= 安全库存 {}", part.getPartNo(), quantity, safeStock);
-        } catch (Exception e) {
-            // 预警失败不影响主流程
-            log.error("备件低库存预警异常 partId={}: {}", part.getId(), e.getMessage());
         }
     }
 

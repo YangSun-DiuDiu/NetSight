@@ -110,7 +110,7 @@ class SmsCodeSenderTest {
     void missingTemplateFallsBackToLegacyChannelAndSucceeds() {
         NotificationLog missing = new NotificationLog();
         missing.setSuccess(0);
-        missing.setErrorMsg("缺模板: tpl_login_code/通道未绑定");
+        missing.setErrorMsg("缺模板: login_code/通道未绑定");
         when(dispatchService.dispatchDirect(any(), any())).thenReturn(List.of(missing));
         when(notifyChannelService.resolveSystemChannel("平台登录认证", 1L))
                 .thenReturn(Map.of(

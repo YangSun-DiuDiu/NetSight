@@ -298,32 +298,6 @@ public class WorkOrderService {
                 : "告警事件[" + event.getEventType() + "]自动生成联系单，等待管理员审核";
         addRecord(event.getTenantId(), order.getId(), "auto_create", "系统", recordContent);
 
-        // 自动命中维修人员时，事务提交后补发派单通知（与人工派单同一通知链路）；
-        // 通知移出数据库事务：HTTP + 重试不占用事务连接，通知失败不回滚建单，回滚时也不会发出不一致通知。
-        // 未命中维修人员（assignee 为空）不通知，保持待派单流程。
-        if (assignee != null) {
-            Repairer finalAssignee = assignee;
-            Runnable notifyTask = () -> {
-                try {
-                    notifier.notifyRepairer(order, finalAssignee);
-                } catch (Exception e) {
-                    log.error("工单[{}]自动派单通知发送失败（不影响工单状态）: {}",
-                            order.getOrderNo(), e.getMessage());
-                }
-            };
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        notifyTask.run();
-                    }
-                });
-            } else {
-                // 纯 Mockito 单测无事务上下文：直接执行，便于断言通知触发行为
-                notifyTask.run();
-            }
-        }
-
         log.info("告警事件[{}]自动生成工单[{}]{}", event.getId(), order.getOrderNo(),
                 assignee != null ? "，已指派给维修人员[" + assignee.getName() + "]" : "");
         pushOrder(order, "auto_create");
@@ -501,21 +475,25 @@ public class WorkOrderService {
         addRecord(SecurityUtils.getTenantId(), order.getId(), "dispatch", currentUsername(),
                 "报修派单 → " + repairer.getName() + (StringUtils.hasText(remark) ? "，说明：" + remark : ""));
 
-        // 2. 自动通知维修人员（短信+公众号+pushplus，tpl_order_dispatch 模板）
-        // 【加固】通知移出数据库事务：事务提交后再发送——
-        //   ① 避免 HTTP + 重试（最长数秒）长时间占用数据库事务连接；
-        //   ② 通知失败不再回滚派单事务（工单状态已提交，通知失败仅记录日志）；
-        //   ③ 事务回滚时不会发出与最终状态不一致的通知。
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    notifier.notifyRepairer(order, repairer);
-                } catch (Exception e) {
-                    log.error("工单[{}]派单通知发送失败（不影响工单状态）: {}", order.getOrderNo(), e.getMessage());
-                }
+        // 2. 自动通知维修人员（短信+公众号+pushplus，order_dispatch 模板）
+        // 【加固】通知移出数据库事务：事务提交后再发送；无活动事务（纯单测/直调）时直接执行。
+        Runnable notifyTask = () -> {
+            try {
+                notifier.notifyRepairer(order, repairer);
+            } catch (Exception e) {
+                log.error("工单[{}]派单通知发送失败（不影响工单状态）: {}", order.getOrderNo(), e.getMessage());
             }
-        });
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notifyTask.run();
+                }
+            });
+        } else {
+            notifyTask.run();
+        }
         pushOrder(order, "dispatch");
     }
 

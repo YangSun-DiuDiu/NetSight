@@ -7,6 +7,7 @@ import com.netsight.modules.alert.channel.NotificationChannelSender;
 import com.netsight.modules.alert.channel.SendRequest;
 import com.netsight.modules.alert.channel.SendResult;
 import com.netsight.modules.alert.entity.NotificationLog;
+import com.netsight.modules.alert.message.BizTypeRegistry;
 import com.netsight.modules.alert.message.MessageContext;
 import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.alert.service.NotifyChannelService;
@@ -23,7 +24,7 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * 真实短信验证码策略：随机 6 位验证码，优先走统一消息场景 {@code tpl_login_code} 派发；
+ * 真实短信验证码策略：随机 6 位验证码，优先走统一消息业务类型 {@code login_code} 派发；
  * 场景未配置模板行时回落既有系统通道实例直连旧路径，保证未配置新模板的环境不回归。
  *
  * <p>仅在非 dev/test profile 加载（含 staging/prod）；dev/test 由 {@link MockSmsCodeSender} 替代。
@@ -58,7 +59,7 @@ public class RealSmsCodeSender implements SmsCodeSender {
 
     @Override
     public void send(String phone, String code, String redisKey) {
-        MessageContext ctx = MessageContext.builder("tpl_login_code", loginTenantId, phone)
+        MessageContext ctx = MessageContext.builder(BizTypeRegistry.LOGIN_CODE, loginTenantId, phone)
                 .put("code", code)
                 .put("expire_minutes", String.valueOf(expireMinutes))
                 .put("phone_masked", maskPhone(phone))
@@ -72,9 +73,9 @@ public class RealSmsCodeSender implements SmsCodeSender {
             return;
         }
 
-        // 兼容兜底：场景无任何模板行（仅一条「缺模板」失败日志）时，回落旧通道实例直连
+        // 兼容兜底：业务类型无任何模板行（仅一条「缺模板」失败日志）时，回落旧通道实例直连
         if (logs == null || logs.isEmpty() || onlyMissingTemplate(logs)) {
-            log.warn("未配置 tpl_login_code 模板，回落旧通道实例 phone={}", maskPhone(phone));
+            log.warn("未配置 login_code 模板，回落旧通道实例 phone={}", maskPhone(phone));
             legacySend(phone, code, redisKey);
             return;
         }

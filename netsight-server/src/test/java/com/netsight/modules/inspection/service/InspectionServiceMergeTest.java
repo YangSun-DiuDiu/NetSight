@@ -46,14 +46,13 @@ class InspectionServiceMergeTest {
     @Mock private WorkOrderMapper workOrderMapper;
     @Mock private WorkflowService workflowService;
     @Mock private InspectionTaskDeviceMapper taskDeviceMapper;
-    @Mock private InspectionNotifier notifier;
 
     private InspectionService service;
 
     @BeforeEach
     void setUp() {
         service = new InspectionService(itemMapper, planMapper, taskMapper, recordMapper, deviceMapper,
-                userMapper, workOrderService, workOrderMapper, workflowService, taskDeviceMapper, notifier);
+                userMapper, workOrderService, workOrderMapper, workflowService, taskDeviceMapper);
     }
 
     private Device device(Long id, String name, String type, String ip, String location) {

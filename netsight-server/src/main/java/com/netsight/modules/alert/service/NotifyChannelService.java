@@ -10,8 +10,6 @@ import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.alert.channel.ChannelRegistry;
 import com.netsight.modules.alert.channel.NotificationChannelSender;
-import com.netsight.modules.alert.channel.SendRequest;
-import com.netsight.modules.alert.channel.SendResult;
 import com.netsight.modules.alert.entity.NotifyChannel;
 import com.netsight.modules.alert.mapper.NotifyChannelMapper;
 import com.netsight.common.util.TokenCrypto;
@@ -22,7 +20,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
-import java.util.regex.Pattern;
 
 /**
  * 通知渠道实例管理服务
@@ -54,7 +51,7 @@ public class NotifyChannelService {
             "webhook", "password", "apiKey", "apiSecret", "corpSecret"
     );
 
-    /** 渠道类型元数据（前端动态表单渲染依据） */
+    /** 渠道类型元数据（前端动态表单渲染依据）：v6 仅保留短信（阿里云）、微信公众号、PushPlus 三族 */
     private static final List<Map<String, Object>> CHANNEL_META = List.of(
             meta("aliyun_sms", "阿里云短信", List.of(
                     field("accessKeyId", "AccessKey ID", "text", true),
@@ -62,27 +59,7 @@ public class NotifyChannelService {
                     field("signName", "短信签名", "text", true),
                     field("endpoint", "Endpoint", "text", false)
             )),
-            meta("tencent_sms", "腾讯云短信", List.of(
-                    field("sdkAppId", "SDK AppID", "text", true),
-                    field("secretId", "SecretId", "password", true),
-                    field("secretKey", "SecretKey", "password", true),
-                    field("signName", "短信签名", "text", true),
-                    field("region", "地域", "text", false)
-            )),
-            meta("dingtalk", "钉钉群机器人", List.of(
-                    field("webhook", "Webhook 地址", "text", true),
-                    field("secret", "加签 Secret", "password", false)
-            )),
-            meta("wechat_work", "企业微信群机器人", List.of(
-                    field("webhook", "Webhook 地址", "text", true)
-            )),
-            meta("wechat_app", "企业微信应用消息", List.of(
-                    field("corpId", "企业 ID", "text", true),
-                    field("agentId", "应用 AgentId", "text", true),
-                    field("corpSecret", "应用 Secret", "password", true),
-                    field("toUser", "默认接收人(@all 可选)", "text", false)
-            )),
-            // 微信公众号（服务号）模板消息：我方主动推送，接收人为联系人的 wechat_openid
+            // 微信公众号（服务号）模板消息：我方主动推送，接收人为联系人的 wechat_openid；兼 OAuth 登录绑定
             meta("wechat", "微信公众号（模板消息）", List.of(
                     field("appId", "AppID", "text", true),
                     field("appSecret", "AppSecret", "password", true),
@@ -102,31 +79,9 @@ public class NotifyChannelService {
                     field("oauthPublicBaseUrl", "OAuth 外部基址", "text", false,
                             "如 https://api.netsightplus.cn/prod-api")
             )),
-            meta("feishu", "飞书群机器人", List.of(
-                    field("webhook", "Webhook 地址", "text", true),
-                    field("secret", "签名密钥", "password", false)
-            )),
-            meta("serverchan", "Server酱", List.of(
-                    field("sendKey", "SENDKEY", "password", true)
-            )),
             meta("pushplus", "PushPlus", List.of(
                     field("token", "PushPlus Token", "password", true),
                     field("topic", "群组编码（可选）", "text", false)
-            )),
-            meta("email", "邮件", List.of(
-                    field("host", "SMTP 主机", "text", true),
-                    field("port", "SMTP 端口", "number", true),
-                    field("username", "发件账号", "text", true),
-                    field("password", "授权码", "password", true),
-                    field("from", "发件人", "text", true),
-                    field("to", "默认收件人（逗号分隔）", "text", false),
-                    field("ssl", "启用 SSL", "switch", false)
-            )),
-            meta("webhook", "通用 Webhook", List.of(
-                    field("url", "请求 URL", "text", true),
-                    field("method", "请求方法", "select:GET,POST,PUT", false),
-                    field("secret", "签名密钥（可选）", "password", false),
-                    field("bodyTemplate", "Body 模板（JSON）", "textarea", false)
             ))
     );
 
@@ -226,194 +181,6 @@ public class NotifyChannelService {
         update.setId(exist.getId());
         update.setEnabled(enabled != null && enabled == 1 ? 1 : 0);
         channelMapper.updateById(update);
-    }
-
-    /** 测试目标上限（手机号 / 邮箱等多值场景） */
-    private static final int MAX_TEST_TARGETS = 3;
-
-    private static final Pattern TEST_PHONE = Pattern.compile("^1[3-9]\\d{9}$");
-    private static final Pattern TEST_EMAIL = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
-    private static final Pattern TEST_OPENID = Pattern.compile("^[A-Za-z0-9_-]{20,64}$");
-    private static final Pattern TEST_TOKEN = Pattern.compile("^[A-Za-z0-9]{16,64}$");
-
-    /**
-     * 单渠道连通性测试：解析实例 → 取适配器 → 组装一条测试消息直发一次（不重试、不落通知日志）。
-     * target 为本次测试的显式目标（仅内存传递，不落库、不回写实例配置）：
-     * 短信=手机号、wechat=openid、wechat_app=成员账号、email=邮箱、pushplus=测试 Token，
-     * 群机器人类无需目标。target 为空时按渠道配置默认接收人发送，保持原有行为。
-     * 返回 success / errorMsg / costTime / thirdPartyMsgId / maskedTarget，供前端弹窗展示。
-     */
-    public Map<String, Object> testChannel(Long id, String target) {
-        long start = System.currentTimeMillis();
-        NotifyChannel c = getById(id);
-        String channelType = c.getChannelType();
-
-        NotificationChannelSender sender;
-        try {
-            sender = channelRegistry.get(channelType);
-        } catch (Exception e) {
-            Map<String, Object> miss = new HashMap<>();
-            miss.put("success", false);
-            miss.put("errorMsg", "通道未注册: " + channelType);
-            miss.put("costTime", 0L);
-            return miss;
-        }
-
-        String trimmed = target == null ? "" : target.trim();
-        String invalid = validateTestTarget(channelType, trimmed);
-        if (invalid != null) {
-            return testFail(invalid, start);
-        }
-
-        Map<String, Object> cfg = parseConfig(c.getConfigJson());
-        decryptConfig(cfg);
-        if ("pushplus".equals(channelType) && !trimmed.isEmpty()) {
-            // 测试 Token 只覆盖本次请求的配置副本，不写库、不影响渠道实例
-            cfg.put("token", trimmed);
-        }
-
-        List<String> receivers = resolveTestReceivers(channelType, cfg, trimmed);
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("title", "NetSight 渠道连通性测试");
-        payload.put("content", "这是一条 NetSight 渠道连通性测试消息，收到即表示该通道可用。");
-        payload.put("format", "html");
-
-        SendRequest request = SendRequest.builder()
-                .receiverList(receivers)
-                .content("NetSight 渠道连通性测试")
-                .channelId(c.getId())
-                .bizId("channel-test-" + c.getId())
-                .tenantId(c.getTenantId())
-                .channelConfig(cfg)
-                .payload(payload)
-                .build();
-
-        SendResult result = sender.send(request);
-        Map<String, Object> out = new HashMap<>();
-        out.put("success", result.isSuccess());
-        out.put("errorMsg", result.getErrorMsg());
-        out.put("costTime", result.getCostTime());
-        out.put("thirdPartyMsgId", result.getThirdPartyMsgId());
-        out.put("maskedTarget", maskTarget(channelType, trimmed));
-        return out;
-    }
-
-    /**
-     * 测试目标校验：按渠道类型做格式与数量校验，非法时返回中文提示（不触发真实发送）。
-     */
-    private String validateTestTarget(String channelType, String target) {
-        switch (channelType) {
-            case "aliyun_sms":
-            case "tencent_sms": {
-                if (target.isEmpty()) return "请填写接收测试短信的手机号";
-                List<String> list = splitTestTargets(target);
-                if (list.size() > MAX_TEST_TARGETS) return "测试手机号最多 " + MAX_TEST_TARGETS + " 个";
-                for (String s : list) {
-                    if (!TEST_PHONE.matcher(s).matches()) return "手机号格式不正确，应为 11 位大陆手机号";
-                }
-                return null;
-            }
-            case "wechat": {
-                if (target.isEmpty()) return "请填写接收测试消息的微信 openid";
-                List<String> list = splitTestTargets(target);
-                if (list.size() > MAX_TEST_TARGETS) return "测试 openid 最多 " + MAX_TEST_TARGETS + " 个";
-                for (String s : list) {
-                    if (!TEST_OPENID.matcher(s).matches()) return "openid 格式不正确，应为 20-64 位字母、数字或下划线";
-                }
-                return null;
-            }
-            case "wechat_app": {
-                if (target.isEmpty()) return "请填写企业微信成员账号（UserID）";
-                for (String s : splitTestTargets(target)) {
-                    if (s.length() > 64) return "成员账号长度不能超过 64 位";
-                }
-                return null;
-            }
-            case "email": {
-                if (target.isEmpty()) return "请填写接收测试邮件的邮箱";
-                List<String> list = splitTestTargets(target);
-                if (list.size() > MAX_TEST_TARGETS) return "测试邮箱最多 " + MAX_TEST_TARGETS + " 个";
-                for (String s : list) {
-                    if (!TEST_EMAIL.matcher(s).matches()) return "邮箱格式不正确";
-                }
-                return null;
-            }
-            case "pushplus": {
-                if (target.isEmpty()) return "请填写 PushPlus 测试 Token";
-                if (!TEST_TOKEN.matcher(target).matches()) return "PushPlus Token 格式不正确，应为 16-64 位字母或数字";
-                return null;
-            }
-            default:
-                // 群机器人 / Webhook / ServerChan 等发往配置地址，无需测试目标
-                return null;
-        }
-    }
-
-    /**
-     * 测试消息接收人：显式目标优先，未填时回落渠道配置中登记的默认地址
-     * （email→to、wechat_app→toUser），其余类型留空。
-     */
-    private List<String> resolveTestReceivers(String channelType, Map<String, Object> cfg, String target) {
-        Object v = null;
-        if (!target.isEmpty() && needsTestTarget(channelType)) {
-            v = target;
-        } else if ("email".equals(channelType)) {
-            v = cfg.get("to");
-        } else if ("wechat_app".equals(channelType)) {
-            v = cfg.get("toUser");
-        }
-        List<String> receivers = new ArrayList<>();
-        if (v != null && !String.valueOf(v).isBlank()) {
-            receivers.addAll(splitTestTargets(String.valueOf(v)));
-        }
-        return receivers;
-    }
-
-    /** 该渠道类型是否依赖接收人（pushplus 的 target 是 Token，不算接收人） */
-    private boolean needsTestTarget(String channelType) {
-        return "aliyun_sms".equals(channelType) || "tencent_sms".equals(channelType)
-                || "wechat".equals(channelType) || "wechat_app".equals(channelType)
-                || "email".equals(channelType);
-    }
-
-    /** 目标拆分为多项：支持英文/中文逗号、分号与空白分隔 */
-    private List<String> splitTestTargets(String raw) {
-        List<String> out = new ArrayList<>();
-        if (raw == null) return out;
-        for (String s : raw.split("[,，;；\\s]+")) {
-            String t = s.trim();
-            if (!t.isEmpty()) out.add(t);
-        }
-        return out;
-    }
-
-    /** 回显用的目标掩码：手机号/邮箱/openid 脱敏，Token 只回"已填写" */
-    private String maskTarget(String channelType, String target) {
-        if (target == null || target.isEmpty()) return "";
-        if ("pushplus".equals(channelType)) return "已填写";
-        List<String> list = splitTestTargets(target);
-        List<String> masked = new ArrayList<>();
-        for (String s : list) {
-            if ("wechat".equals(channelType) && s.length() > 10) {
-                masked.add(s.substring(0, 6) + "****" + s.substring(s.length() - 4));
-            } else if (TEST_PHONE.matcher(s).matches()) {
-                masked.add(s.substring(0, 3) + "****" + s.substring(7));
-            } else if (s.contains("@")) {
-                int at = s.indexOf('@');
-                masked.add(s.substring(0, Math.min(1, at)) + "***" + s.substring(at));
-            } else {
-                masked.add(s);
-            }
-        }
-        return String.join("，", masked);
-    }
-
-    private Map<String, Object> testFail(String message, long start) {
-        Map<String, Object> out = new HashMap<>();
-        out.put("success", false);
-        out.put("errorMsg", message);
-        out.put("costTime", System.currentTimeMillis() - start);
-        return out;
     }
 
     /**

@@ -2,16 +2,12 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.common.exception.ServiceException;
 import com.netsight.modules.alert.channel.ChannelRegistry;
-import com.netsight.modules.alert.channel.NotificationChannelSender;
-import com.netsight.modules.alert.channel.SendRequest;
-import com.netsight.modules.alert.channel.SendResult;
 import com.netsight.modules.alert.entity.NotifyChannel;
 import com.netsight.modules.alert.mapper.NotifyChannelMapper;
 import com.netsight.common.util.TokenCrypto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -24,9 +20,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -205,98 +198,21 @@ class NotifyChannelServiceTest {
     void smsMetaDoesNotExposeProviderTemplateCodeOrVarNames() {
         Map<String, Object> aliyun = service.listChannelMeta().stream()
                 .filter(m -> "aliyun_sms".equals(m.get("type"))).findFirst().orElseThrow();
-        Map<String, Object> tencent = service.listChannelMeta().stream()
-                .filter(m -> "tencent_sms".equals(m.get("type"))).findFirst().orElseThrow();
         @SuppressWarnings("unchecked")
         List<Map<String, String>> aliyunFields = (List<Map<String, String>>) aliyun.get("fields");
-        @SuppressWarnings("unchecked")
-        List<Map<String, String>> tencentFields = (List<Map<String, String>>) tencent.get("fields");
 
         assertTrue(aliyunFields.stream().noneMatch(f -> "templateCode".equals(f.get("key"))));
         assertTrue(aliyunFields.stream().noneMatch(f -> "templateVarNames".equals(f.get("key"))));
-        assertTrue(tencentFields.stream().noneMatch(f -> "templateId".equals(f.get("key"))));
         // 签名与凭据字段保留
         assertTrue(aliyunFields.stream().anyMatch(f -> "signName".equals(f.get("key"))));
-        assertTrue(tencentFields.stream().anyMatch(f -> "signName".equals(f.get("key"))));
-    }
-
-    // ==================== 渠道连通性测试：显式测试目标 ====================
-
-    private NotifyChannel smsChannel(Long id) {
-        NotifyChannel c = new NotifyChannel();
-        c.setId(id);
-        c.setTenantId(0L);
-        c.setChannelType("aliyun_sms");
-        c.setChannelName("短信-测试");
-        c.setEnabled(1);
-        c.setConfigJson("{\"accessKeyId\":\"ak\",\"accessKeySecret\":\"sk\","
-                + "\"signName\":\"NetSight\",\"templateCode\":\"SMS_1\"}");
-        return c;
     }
 
     @Test
-    void testChannelRejectsBlankPhoneWithoutSending() {
-        when(channelMapper.selectById(30L)).thenReturn(smsChannel(30L));
-        NotificationChannelSender sender = mock(NotificationChannelSender.class);
-        when(channelRegistry.get("aliyun_sms")).thenReturn(sender);
-
-        Map<String, Object> out = service.testChannel(30L, "  ");
-
-        assertEquals(false, out.get("success"));
-        assertEquals("请填写接收测试短信的手机号", out.get("errorMsg"));
-        verify(sender, never()).send(any());
-    }
-
-    @Test
-    void testChannelRejectsInvalidPhoneWithoutSending() {
-        when(channelMapper.selectById(30L)).thenReturn(smsChannel(30L));
-        NotificationChannelSender sender = mock(NotificationChannelSender.class);
-        when(channelRegistry.get("aliyun_sms")).thenReturn(sender);
-
-        Map<String, Object> out = service.testChannel(30L, "12345");
-
-        assertEquals(false, out.get("success"));
-        assertEquals("手机号格式不正确，应为 11 位大陆手机号", out.get("errorMsg"));
-        verify(sender, never()).send(any());
-    }
-
-    @Test
-    void testChannelSendsToExplicitPhoneAndMasksIt() {
-        when(channelMapper.selectById(30L)).thenReturn(smsChannel(30L));
-        NotificationChannelSender sender = mock(NotificationChannelSender.class);
-        when(channelRegistry.get("aliyun_sms")).thenReturn(sender);
-        when(sender.send(any())).thenReturn(SendResult.builder().success(true).costTime(12L).build());
-
-        Map<String, Object> out = service.testChannel(30L, "13800138000");
-
-        ArgumentCaptor<SendRequest> captor = ArgumentCaptor.forClass(SendRequest.class);
-        verify(sender).send(captor.capture());
-        assertEquals(List.of("13800138000"), captor.getValue().getReceiverList());
-        assertEquals(true, out.get("success"));
-        assertEquals("138****8000", out.get("maskedTarget"));
-    }
-
-    @Test
-    void testPushplusUsesExplicitTokenOnlyForThisRequest() {
-        NotifyChannel c = new NotifyChannel();
-        c.setId(31L);
-        c.setTenantId(0L);
-        c.setChannelType("pushplus");
-        c.setChannelName("PushPlus-测试");
-        c.setEnabled(1);
-        c.setConfigJson("{\"token\":\"old-token-value-1234\"}");
-        when(channelMapper.selectById(31L)).thenReturn(c);
-        NotificationChannelSender sender = mock(NotificationChannelSender.class);
-        when(channelRegistry.get("pushplus")).thenReturn(sender);
-        when(sender.send(any())).thenReturn(SendResult.builder().success(true).costTime(8L).build());
-
-        Map<String, Object> out = service.testChannel(31L, "abcdef1234567890abcdef1234567890");
-
-        ArgumentCaptor<SendRequest> captor = ArgumentCaptor.forClass(SendRequest.class);
-        verify(sender).send(captor.capture());
-        assertEquals("abcdef1234567890abcdef1234567890",
-                captor.getValue().getChannelConfig().get("token"));
-        assertEquals("已填写", out.get("maskedTarget"));
+    void channelMetaOnlyContainsThreeFamilies() {
+        List<String> types = service.listChannelMeta().stream()
+                .map(m -> String.valueOf(m.get("type")))
+                .toList();
+        assertEquals(List.of("aliyun_sms", "wechat", "pushplus"), types);
     }
 }
 

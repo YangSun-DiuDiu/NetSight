@@ -120,17 +120,8 @@ export default {
       },
       channelTypeOptions: [
         { value: 'aliyun_sms', label: '阿里云短信' },
-        { value: 'tencent_sms', label: '腾讯云短信' },
-        { value: 'sms', label: '短信（通用）' },
         { value: 'wechat', label: '微信公众号' },
-        { value: 'dingtalk', label: '钉钉群机器人' },
-        { value: 'wechat_work', label: '企业微信群机器人' },
-        { value: 'wechat_app', label: '企业微信应用消息' },
-        { value: 'feishu', label: '飞书群机器人' },
-        { value: 'serverchan', label: 'Server酱' },
-        { value: 'pushplus', label: 'PushPlus 推送' },
-        { value: 'email', label: '邮件' },
-        { value: 'webhook', label: '通用 Webhook' }
+        { value: 'pushplus', label: 'PushPlus 推送' }
       ]
     }
   },
@@ -163,12 +154,21 @@ export default {
     },
     channelTypeName(t) {
       const o = this.channelTypeOptions.find(x => x.value === t)
-      return o ? o.label : t
+      if (o) return o.label
+      // 已下线渠道的历史日志：显示中文名而非原始码
+      const legacy = {
+        tencent_sms: '腾讯云短信(已停用)', dingtalk: '钉钉(已停用)',
+        wechat_work: '企业微信群(已停用)', wechat_app: '企业微信应用(已停用)',
+        feishu: '飞书(已停用)', serverchan: 'Server酱(已停用)',
+        email: '邮件(已停用)', webhook: 'Webhook(已停用)'
+      }
+      return legacy[t] || t
     },
     channelTagType(t) {
-      if (t === 'pushplus' || t === 'serverchan') return 'warning'
-      if (t === 'aliyun_sms' || t === 'tencent_sms' || t === 'sms') return 'danger'
-      return 'success'
+      if (t === 'pushplus') return 'warning'
+      if (t === 'aliyun_sms' || t === 'sms') return 'danger'
+      if (t === 'wechat') return 'success'
+      return 'info'
     },
     getList() {
       this.loading = true

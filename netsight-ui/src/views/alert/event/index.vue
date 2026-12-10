@@ -35,13 +35,6 @@
       </el-form-item>
     </el-form>
 
-    <!-- 操作按钮区 -->
-    <el-row :gutter="10" class="mb8">
-      <el-col :span="1.5">
-        <el-button v-hasPermi="['alert:event:manual']" type="primary" plain icon="el-icon-position" size="mini" @click="handleManual">手动发送</el-button>
-      </el-col>
-    </el-row>
-
     <!-- 事件列表 -->
     <el-table border v-loading="loading" :data="eventList">
       <el-table-column label="ID" prop="id" width="70" align="center" />
@@ -97,30 +90,6 @@
     <!-- 分页 -->
     <pagination v-show="total > 0" :total="total" :page.sync="queryParams.pageNum" :limit.sync="queryParams.pageSize" @pagination="getList" />
 
-    <!-- 手动发送弹窗 -->
-    <el-dialog title="手动发送通知" :visible.sync="manualOpen" width="560px" append-to-body :close-on-click-modal="false">
-      <el-form ref="manualForm" :model="manualForm" :rules="manualRules" label-width="90px">
-        <el-form-item label="通知内容" prop="content">
-          <el-input v-model="manualForm.content" type="textarea" :rows="4" placeholder="请输入通知内容（如：周末机房巡检通知）" />
-        </el-form-item>
-        <el-form-item label="接收人" prop="contactIds">
-          <el-select v-model="manualForm.contactIds" multiple filterable placeholder="选择通知联系人" style="width: 100%">
-            <el-option v-for="c in contactOptions" :key="c.id" :label="c.name + '（' + (c.mobile || '未填手机号') + '）'" :value="c.id" />
-          </el-select>
-          <div class="tip-text">短信/公众号按所选联系人发送；仅推送(PushPlus)可不选（按租户 Token 群发）。</div>
-        </el-form-item>
-        <el-form-item label="通知通道" prop="channels">
-          <el-select v-model="manualForm.channels" filterable placeholder="选择通知渠道实例（单选）" style="width: 100%">
-            <el-option v-for="ch in channelOptions" :key="ch.id" :label="ch.channelName + '（' + channelTypeName(ch.channelType) + '）'" :value="ch.id" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-      <div slot="footer" class="dialog-footer">
-        <el-button type="primary" :loading="manualLoading" @click="submitManual">发 送</el-button>
-        <el-button @click="manualOpen = false">取 消</el-button>
-      </div>
-    </el-dialog>
-
     <!-- 事件详情弹窗 -->
     <el-dialog title="事件详情" :visible.sync="detailOpen" width="620px" append-to-body :close-on-click-modal="false">
       <el-descriptions :column="2" border size="mini" v-if="detailRow">
@@ -144,9 +113,7 @@
 </template>
 
 <script>
-import { listEvent, manualSend } from '@/api/alert/event'
-import { contactOptions } from '@/api/alert/contact'
-import { channelOptions } from '@/api/alert/channel'
+import { listEvent } from '@/api/alert/event'
 import Pagination from '@/components/Pagination'
 import tenantColumn from '@/mixins/tenantColumn'
 
@@ -170,51 +137,18 @@ export default {
       },
       eventTypeOptions: [
         { value: 'device_offline', label: '设备离线' },
-        { value: 'device_line_abnormal', label: '链路异常' },
-        { value: 'device_recovered', label: '故障恢复' },
         { value: 'gateway_offline', label: '网关离线' },
-        { value: 'gateway_recovered', label: '网关恢复' },
-        { value: 'order_dispatch', label: '工单派发' },
-        { value: 'stock_low', label: '库存预警' },
-        { value: 'manual_notify', label: '手动通知' }
+        { value: 'device_recovered', label: '故障恢复' },
+        { value: 'gateway_recovered', label: '网关恢复' }
       ],
-      manualOpen: false,
-      manualLoading: false,
-      contactOptions: [],
-      channelOptions: [],
-      manualForm: {
-        content: '',
-        contactIds: [],
-        channels: undefined
-      },
-      manualRules: {
-        content: [{ required: true, message: '通知内容不能为空', trigger: 'blur' }],
-        channels: [{ required: true, message: '请选择通知渠道实例', trigger: 'change' }]
-      },
       detailOpen: false,
       detailRow: null
     }
   },
   created() {
     this.getList()
-    this.loadContacts()
-    this.loadChannels()
   },
   methods: {
-    loadContacts() {
-      contactOptions().then(list => {
-        this.contactOptions = list || []
-      })
-    },
-    loadChannels() {
-      channelOptions().then(list => {
-        this.channelOptions = list || []
-      })
-    },
-    channelTypeName(t) {
-      const map = { aliyun_sms: '阿里云短信', tencent_sms: '腾讯云短信', dingtalk: '钉钉', wechat_work: '企业微信群', wechat_app: '企业微信应用', wechat: '微信公众号', feishu: '飞书', serverchan: 'Server酱', pushplus: 'PushPlus', email: '邮件', webhook: 'Webhook' }
-      return map[t] || t
-    },
     getList() {
       this.loading = true
       listEvent(this.queryParams).then(response => {
@@ -230,34 +164,6 @@ export default {
     resetQuery() {
       this.resetForm('queryForm')
       this.handleQuery()
-    },
-    handleManual() {
-      this.manualForm = { content: '', contactIds: [], channels: undefined }
-      this.manualOpen = true
-      this.$nextTick(() => this.$refs.manualForm && this.$refs.manualForm.clearValidate())
-    },
-    submitManual() {
-      this.$refs.manualForm.validate(valid => {
-        if (!valid) return
-        // 仅 pushplus 通道时允许不选联系人；否则必须选
-        const selectedChannel = this.channelOptions.find(o => o.id === this.manualForm.channels)
-        const onlyPushplus = selectedChannel && selectedChannel.channelType === 'pushplus'
-        if (!onlyPushplus && (!this.manualForm.contactIds || this.manualForm.contactIds.length === 0)) {
-          this.$modal.msgError('请选择通知联系人（仅推送 PushPlus 通道时可不选）')
-          return
-        }
-        this.manualLoading = true
-        manualSend({
-          eventType: 'manual_notify',
-          content: this.manualForm.content,
-          contactIds: this.manualForm.contactIds || [],
-          channels: this.manualForm.channels ? [this.manualForm.channels] : []
-        }).then(() => {
-          this.$modal.msgSuccess('通知已发送')
-          this.manualOpen = false
-          this.getList()
-        }).finally(() => { this.manualLoading = false })
-      })
     },
     handleDetail(row) {
       this.detailRow = row
@@ -319,11 +225,5 @@ export default {
   font-size: 13px;
   line-height: 1.6;
   color: #606266;
-}
-.tip-text {
-  font-size: 12px;
-  color: #909399;
-  line-height: 1.4;
-  margin-top: 4px;
 }
 </style>

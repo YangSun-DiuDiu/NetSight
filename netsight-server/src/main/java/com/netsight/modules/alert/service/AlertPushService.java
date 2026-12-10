@@ -40,6 +40,10 @@ public class AlertPushService {
     private static final Map<String, String> ALERTNAME_MAP = Map.ofEntries(
             Map.entry("网络设备离线故障", "device_offline"),
             Map.entry("设备离线", "device_offline"),
+            // 外线异常：通知侧 bizTypeOf 返回 null（EventCenter 仅入库不发送），此处保留映射以保证工单自动建单联动
+            Map.entry("设备外线状态异常", "device_line_abnormal"),
+            Map.entry("外线异常", "device_line_abnormal"),
+            Map.entry("外线链路异常", "device_line_abnormal"),
             Map.entry("故障恢复", "device_recovered"),
             Map.entry("告警恢复", "device_recovered")
     );
@@ -159,8 +163,9 @@ public class AlertPushService {
 
     /**
      * alertname → event_type 映射（未知告警保留 alertname 原文）
+     * 包级 static 以便单测直接覆盖映射表；无状态、行为与实例方法一致。
      */
-    private String mapEventType(String alertname, String status) {
+    static String mapEventType(String alertname, String status) {
         if ("resolved".equals(status)) {
             return "device_recovered";
         }

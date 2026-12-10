@@ -25,7 +25,7 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 真实短信验证码策略：随机 6 位验证码，优先走统一消息业务类型 {@code login_code} 派发；
- * 场景未配置模板行时回落既有系统通道实例直连旧路径，保证未配置新模板的环境不回归。
+ * 业务类型未配置模板行时回落既有系统通道实例直连旧路径，保证未配置新模板的环境不回归。
  *
  * <p>仅在非 dev/test profile 加载（含 staging/prod）；dev/test 由 {@link MockSmsCodeSender} 替代。
  */
@@ -118,7 +118,7 @@ public class RealSmsCodeSender implements SmsCodeSender {
         log.info("登录短信已发送 phone={} bizId={}", phone, result.getThirdPartyMsgId());
     }
 
-    /** 是否全部为「缺模板」类失败日志（场景未绑定通道模板行）。 */
+    /** 是否全部为「缺模板」类失败日志（业务类型未绑定通道模板行）。 */
     private boolean onlyMissingTemplate(List<NotificationLog> logs) {
         return logs.stream().allMatch(l -> l.getErrorMsg() != null && l.getErrorMsg().contains("缺模板"));
     }

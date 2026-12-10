@@ -45,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -313,6 +314,31 @@ class WorkOrderServiceTest {
         when(sysUserMapper.selectById(22L)).thenReturn(user(1));
 
         service.dispatch(77L, 26L, "尽快处理");
+
+        verify(orderMapper).updateById(any(WorkOrder.class));
+        verify(notifier).notifyRepairer(any(WorkOrder.class), any(Repairer.class));
+    }
+
+    @Test
+    void manualDispatchStillSucceedsWhenNotifyThrows() {
+        // M-3：notifyTask 内 catch 只记日志——通知抛异常不得让派单失败
+        WorkOrder order = new WorkOrder();
+        order.setId(78L);
+        order.setTenantId(34L);
+        order.setOrderNo("WO-78");
+        order.setStatus(0);
+        when(orderMapper.selectById(78L)).thenReturn(order);
+
+        Repairer repairer = repairer(1, 22L);
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        when(repairerMapper.selectById(26L)).thenReturn(repairer);
+        when(sysUserMapper.selectById(22L)).thenReturn(user(1));
+        doThrow(new RuntimeException("通知通道不可用")).when(notifier)
+                .notifyRepairer(any(WorkOrder.class), any(Repairer.class));
+
+        assertDoesNotThrow(() -> service.dispatch(78L, 26L, null));
 
         verify(orderMapper).updateById(any(WorkOrder.class));
         verify(notifier).notifyRepairer(any(WorkOrder.class), any(Repairer.class));

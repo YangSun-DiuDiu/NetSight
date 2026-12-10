@@ -6,13 +6,12 @@ import java.util.Map;
 
 /**
  * 模板预览请求体（/alert/template/preview）。
- * 字段口径与前端契约一致，不得改名。
  */
 @Data
 public class MessagePreviewRequest {
 
-    /** 场景编码（tpl_xxx） */
-    private String sceneCode;
+    /** 业务类型编码（device_offline/order_dispatch/login_code） */
+    private String bizType;
 
     /** 通道类型（族类型或实例类型均可，注册中心按族归一化） */
     private String channelType;

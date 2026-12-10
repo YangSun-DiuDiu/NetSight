@@ -2,8 +2,6 @@ package com.netsight.modules.alert.controller;
 
 import com.netsight.common.core.PageResult;
 import com.netsight.common.core.R;
-import com.netsight.modules.alert.entity.MessageScene;
-import com.netsight.modules.alert.entity.MessageVariable;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.message.MessageDictionaryService;
 import com.netsight.modules.alert.message.MessagePreviewRequest;
@@ -73,24 +71,6 @@ public class NotificationTemplateController {
     public R<Void> delete(@PathVariable Long id) {
         templateService.deleteTemplate(id);
         return R.ok();
-    }
-
-    /**
-     * 场景字典（启用场景）
-     */
-    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
-    @GetMapping("/scenes")
-    public R<List<MessageScene>> scenes() {
-        return R.ok(dictionaryService.listScenes());
-    }
-
-    /**
-     * 变量字典：公共变量 → 场景变量组 → 场景编码本身，按 varName 去重保序
-     */
-    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
-    @GetMapping("/variables")
-    public R<List<MessageVariable>> variables(@RequestParam(required = false) String sceneCode) {
-        return R.ok(dictionaryService.listVariables(sceneCode));
     }
 
     /**

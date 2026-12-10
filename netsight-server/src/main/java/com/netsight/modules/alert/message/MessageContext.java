@@ -7,14 +7,14 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 统一消息上下文：业务动作 → 场景 + 规范变量字典，与通道、模板解耦。
+ * 统一消息上下文：业务动作 → 业务类型 + 规范变量字典，与通道、模板解耦。
  * <p>变量统一存 snake_case；{@link #getVar(String)} 内部按 camelCase / 历史别名兜底读取。
  */
 @Getter
 public class MessageContext {
 
-    /** 场景编码（tpl_xxx） */
-    private final String scene;
+    /** 业务类型编码 */
+    private final String bizType;
 
     /** 租户ID */
     private final Long tenantId;
@@ -38,7 +38,7 @@ public class MessageContext {
     private final Map<String, String> vars;
 
     private MessageContext(Builder b) {
-        this.scene = b.scene;
+        this.bizType = b.bizType;
         this.tenantId = b.tenantId;
         this.bizId = b.bizId;
         this.title = b.title == null ? "" : b.title;
@@ -48,8 +48,8 @@ public class MessageContext {
         this.vars = Map.copyOf(b.vars);
     }
 
-    public static Builder builder(String scene, Long tenantId, String bizId) {
-        return new Builder(scene, tenantId, bizId);
+    public static Builder builder(String bizType, Long tenantId, String bizId) {
+        return new Builder(bizType, tenantId, bizId);
     }
 
     /** 按规范名/别名取值；缺失返回空串。 */
@@ -64,7 +64,7 @@ public class MessageContext {
 
     public static final class Builder {
 
-        private final String scene;
+        private final String bizType;
         private final Long tenantId;
         private final String bizId;
         private String title = "";
@@ -73,8 +73,8 @@ public class MessageContext {
         private LocalDateTime occurredAt;
         private final Map<String, String> vars = new HashMap<>();
 
-        private Builder(String scene, Long tenantId, String bizId) {
-            this.scene = scene;
+        private Builder(String bizType, Long tenantId, String bizId) {
+            this.bizType = bizType;
             this.tenantId = tenantId;
             this.bizId = bizId;
         }

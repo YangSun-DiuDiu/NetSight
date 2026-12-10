@@ -21,19 +21,29 @@ class RendererTest {
         return t;
     }
 
+    private static final String DEVICE_SMS_SPEC = "{\"providerTemplateCode\":\"SMS_512061244\",\"vars\":["
+            + "{\"provider\":\"deviceName\",\"source\":\"device_name\",\"required\":true},"
+            + "{\"provider\":\"deviceIp\",\"source\":\"device_ip\",\"required\":true},"
+            + "{\"provider\":\"time\",\"source\":\"time\",\"required\":true},"
+            + "{\"provider\":\"location\",\"source\":\"location\",\"required\":false},"
+            + "{\"provider\":\"tenantName\",\"source\":\"tenant_name\",\"required\":false}]}";
+
+    private static final String LOGIN_SMS_SPEC = "{\"providerTemplateCode\":\"SMS_512231197\",\"vars\":["
+            + "{\"provider\":\"code\",\"source\":\"code\",\"required\":true}]}";
+
     // ---------- 短信 ----------
 
     @Test
-    void smsRendererBuildsProviderParamMapFromRegistryEntry() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+    void smsRendererBuildsProviderParamMapFromTemplateSpec() {
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("device_name", "核心交换机-1F")
                 .put("device_ip", "192.168.1.1")
                 .put("time", "2026-12-05 10:00")
                 .build();
-        Map<String, Object> cfg = Map.of("templateCode", "SMS_512061244", "signName", "思刊");
+        Map<String, Object> cfg = Map.of("signName", "思刊");
 
         RenderedMessage msg = new SmsMessageRenderer()
-                .render(ctx, template("sms", "设备 {{device_name}} 离线", "{}"), cfg);
+                .render(ctx, template("sms", "设备 {{device_name}} 离线", DEVICE_SMS_SPEC), cfg);
 
         assertEquals("SMS_512061244", msg.getProviderTemplateCode());
         @SuppressWarnings("unchecked")
@@ -47,14 +57,14 @@ class RendererTest {
     }
 
     @Test
-    void smsRendererUsesRegistryFixedCodeForAuthScene() {
-        MessageContext ctx = MessageContext.builder("tpl_login_code", 1L, "DEV1")
+    void smsRendererUsesCodeAndVarsFromLoginTemplateSpec() {
+        MessageContext ctx = MessageContext.builder("login_code", 1L, "DEV1")
                 .put("code", "123456")
                 .build();
         Map<String, Object> cfg = Map.of("signName", "思刊");
 
         RenderedMessage msg = new SmsMessageRenderer()
-                .render(ctx, template("sms", "验证码 {{code}}", "{}"), cfg);
+                .render(ctx, template("sms", "验证码 {{code}}", LOGIN_SMS_SPEC), cfg);
 
         assertEquals("SMS_512231197", msg.getProviderTemplateCode());
         @SuppressWarnings("unchecked")
@@ -64,50 +74,57 @@ class RendererTest {
 
     @Test
     void smsRendererFailsWhenRequiredVarMissing() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1").build();
-        Map<String, Object> cfg = Map.of("templateCode", "SMS_X", "signName", "思刊");
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1").build();
+        Map<String, Object> cfg = Map.of("signName", "思刊");
+        String spec = "{\"providerTemplateCode\":\"SMS_X\",\"vars\":["
+                + "{\"provider\":\"deviceName\",\"source\":\"device_name\",\"required\":true},"
+                + "{\"provider\":\"deviceIp\",\"source\":\"device_ip\",\"required\":true},"
+                + "{\"provider\":\"time\",\"source\":\"time\",\"required\":true}]}";
 
         MessageRenderException ex = assertThrows(MessageRenderException.class,
-                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
+                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", spec), cfg));
         assertTrue(ex.getMessage().contains("device_name"));
     }
 
     @Test
     void smsRendererFailsWhenTemplateCodeMissing() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("device_name", "交换机").build();
         Map<String, Object> cfg = Map.of("signName", "思刊");
 
-        assertThrows(MessageRenderException.class,
+        MessageRenderException ex = assertThrows(MessageRenderException.class,
                 () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
+        assertTrue(ex.getMessage().contains("模板号未配置"));
     }
 
     @Test
     void smsRendererFailsWhenSignNameMissing() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("device_name", "交换机")
                 .put("device_ip", "192.168.1.1")
                 .put("time", "2026-12-05 10:00")
                 .build();
-        Map<String, Object> cfg = Map.of("templateCode", "SMS_X");
+        Map<String, Object> cfg = Map.of();
 
-        assertThrows(MessageRenderException.class,
-                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", "{}"), cfg));
+        MessageRenderException ex = assertThrows(MessageRenderException.class,
+                () -> new SmsMessageRenderer().render(ctx, template("sms", "x", DEVICE_SMS_SPEC), cfg));
+        assertTrue(ex.getMessage().contains("signName"));
     }
 
     @Test
-    void smsRendererIgnoresLegacyVarNamesForUnregisteredScene() {
-        MessageContext ctx = MessageContext.builder("tpl_unknown_scene", 1L, "X")
+    void smsRendererDoesNotDeriveVarsFromChannelConfig() {
+        MessageContext ctx = MessageContext.builder("unknown_biz", 1L, "X")
                 .put("device_name", "交换机").build();
-        Map<String, Object> cfg = Map.of("templateCode", "SMS_X", "signName", "思刊",
+        Map<String, Object> cfg = Map.of("signName", "思刊",
                 "templateVarNames", "deviceName,deviceIp");
+        String spec = "{\"providerTemplateCode\":\"SMS_X\",\"vars\":[]}";
 
         RenderedMessage msg = new SmsMessageRenderer()
-                .render(ctx, template("sms", "x", "{}"), cfg);
+                .render(ctx, template("sms", "x", spec), cfg);
 
         @SuppressWarnings("unchecked")
         Map<String, Object> param = (Map<String, Object>) msg.getPayload().get("paramMap");
-        // 注册表未登记场景不再从通道 templateVarNames 推导占位符，下发参数为空
+        // 变量只来自模板 spec，不从通道配置 templateVarNames 推导
         assertTrue(param.isEmpty());
     }
 
@@ -121,7 +138,7 @@ class RendererTest {
                 + "{\"key\":\"thing2\",\"value\":\"{{device_name}}\",\"default\":\"未知设备\"},"
                 + "{\"key\":\"phrase9\",\"value\":\"{{event_state}}\",\"default\":\"告警\"},"
                 + "{\"key\":\"thing5\",\"value\":\"{{fault_desc}}\",\"default\":\"无描述\"}]}";
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .title("设备告警")
                 .jumpUrl("/m/events/DEV1")
                 .put("device_name", longName)
@@ -148,7 +165,7 @@ class RendererTest {
     @Test
     void wechatRendererFailsWhenTemplateIdMissing() {
         String spec = "{\"fields\":[{\"key\":\"thing2\",\"value\":\"{{device_name}}\",\"default\":\"x\"}]}";
-        MessageContext ctx = MessageContext.builder("tpl_manual", 1L, "M1").build();
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "M1").build();
 
         assertThrows(MessageRenderException.class,
                 () -> new WechatMessageRenderer().render(ctx, template("wechat", "x", spec)));
@@ -159,7 +176,7 @@ class RendererTest {
     @Test
     void pushplusRendererRendersTitleAndContent() {
         String spec = "{\"titleTemplate\":\"{{scene_title}}\",\"format\":\"html\"}";
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .title("NetSight 设备告警")
                 .put("device_name", "核心交换机-1F")
                 .build();
@@ -174,7 +191,7 @@ class RendererTest {
 
     @Test
     void pushplusRendererFallsBackToContextTitleWhenTemplateBlank() {
-        MessageContext ctx = MessageContext.builder("tpl_manual", 1L, "M1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "M1")
                 .title("手动通知").put("content", "今晚割接").build();
 
         RenderedMessage msg = new PushplusMessageRenderer().render(

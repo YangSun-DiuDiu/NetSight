@@ -16,26 +16,28 @@ class MessageContextTest {
 
     @Test
     void putNullValueBecomesEmptyString() {
-        MessageContext ctx = MessageContext.builder("tpl_order_dispatch", 1L, "WO1")
+        MessageContext ctx = MessageContext.builder("order_dispatch", 1L, "WO1")
                 .put("order_no", "WO202612050001")
                 .put("fault_desc", null)
                 .build();
 
+        assertEquals("order_dispatch", ctx.getBizType());
         assertEquals("", ctx.getVar("fault_desc"));
     }
 
     @Test
     void getVarReturnsExactSnakeName() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("device_name", "核心交换机-1F")
                 .build();
 
+        assertEquals("device_offline", ctx.getBizType());
         assertEquals("核心交换机-1F", ctx.getVar("device_name"));
     }
 
     @Test
     void getVarResolvesCamelCaseAlias() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("device_name", "核心交换机-1F")
                 .put("device_ip", "192.168.1.1")
                 .build();
@@ -46,7 +48,7 @@ class MessageContextTest {
 
     @Test
     void getVarResolvesHistoryAlias() {
-        MessageContext ctx = MessageContext.builder("tpl_device_offline", 1L, "DEV1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "DEV1")
                 .put("location", "一楼弱电间")
                 .build();
 
@@ -55,7 +57,7 @@ class MessageContextTest {
 
     @Test
     void unknownVarReturnsEmptyString() {
-        MessageContext ctx = MessageContext.builder("tpl_manual", 1L, "M1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "M1")
                 .put("content", "今晚割接")
                 .build();
 
@@ -64,7 +66,7 @@ class MessageContextTest {
 
     @Test
     void varsMapIsImmutableCopy() {
-        MessageContext ctx = MessageContext.builder("tpl_manual", 1L, "M1")
+        MessageContext ctx = MessageContext.builder("device_offline", 1L, "M1")
                 .put("content", "今晚割接")
                 .build();
 

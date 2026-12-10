@@ -20,11 +20,11 @@ public class MessageTemplateResolver {
         this.templateMapper = templateMapper;
     }
 
-    public NotificationTemplate resolve(Long tenantId, String sceneCode, String channelType, Long channelId) {
+    public NotificationTemplate resolve(Long tenantId, String bizType, String channelType, Long channelId) {
         NotificationTemplate override = channelId != null
-                ? templateMapper.selectOverrideByChannelId(tenantId, sceneCode, channelType, channelId)
-                : templateMapper.selectOverrideDefault(tenantId, sceneCode, channelType);
-        NotificationTemplate baseline = templateMapper.selectBaseline(sceneCode, channelType);
+                ? templateMapper.selectOverrideByChannelId(tenantId, bizType, channelType, channelId)
+                : templateMapper.selectOverrideDefault(tenantId, bizType, channelType);
+        NotificationTemplate baseline = templateMapper.selectBaseline(bizType, channelType);
 
         if (override == null && baseline == null) {
             return null;
@@ -33,12 +33,12 @@ public class MessageTemplateResolver {
     }
 
     /**
-     * 场景派发链路专用：调用方已按场景编码取出模板行，直接透传该行做基线字段兜底合并，
+     * 业务派发链路专用：调用方已按业务类型取出模板行，直接透传该行做基线字段兜底合并，
      * 不再按通道实例类型二次查询。
      * <p>兼容背景：存量模板行 channel_type 写族类型（sms），通道实例写实例类型（aliyun_sms），
      * 若再拿实例类型回查模板，会遇到族类型行查不到而误落「缺模板」。
      *
-     * @param override 场景链路已查到的模板行；为 null 返回 null
+     * @param override 业务链路已查到的模板行；为 null 返回 null
      */
     public NotificationTemplate mergeWithBaseline(NotificationTemplate override) {
         if (override == null) {
@@ -89,13 +89,13 @@ public class MessageTemplateResolver {
     }
 
     /**
-     * 合并 render_spec_json：标量覆盖行非空优先；paramMap/fields 覆盖行非空才替换基线布局。
+     * 合并 render_spec_json：标量覆盖行非空优先；paramMap/fields/vars 覆盖行非空才替换基线布局。
      */
     private String mergeSpec(JSONObject base, JSONObject override) {
         JSONObject merged = base != null ? new JSONObject(base) : new JSONObject();
         if (override != null) {
             override.forEach((key, value) -> {
-                if ("paramMap".equals(key) || "fields".equals(key)) {
+                if ("paramMap".equals(key) || "fields".equals(key) || "vars".equals(key)) {
                     if (!isEmptyCollection(value)) {
                         merged.put(key, value);
                     }

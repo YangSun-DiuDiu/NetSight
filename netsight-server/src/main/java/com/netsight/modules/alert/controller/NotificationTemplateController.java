@@ -3,6 +3,7 @@ package com.netsight.modules.alert.controller;
 import com.netsight.common.core.PageResult;
 import com.netsight.common.core.R;
 import com.netsight.modules.alert.entity.NotificationTemplate;
+import com.netsight.modules.alert.message.BizVariableRegistry;
 import com.netsight.modules.alert.message.MessageDictionaryService;
 import com.netsight.modules.alert.message.MessagePreviewRequest;
 import com.netsight.modules.alert.service.NotificationTemplateService;
@@ -71,6 +72,15 @@ public class NotificationTemplateController {
     public R<Void> delete(@PathVariable Long id) {
         templateService.deleteTemplate(id);
         return R.ok();
+    }
+
+    /**
+     * 业务类型变量元数据（模板变量面板数据源，替代 message_variable 字典表）
+     */
+    @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
+    @GetMapping("/biz-variables")
+    public R<List<BizVariableRegistry.VariableDef>> bizVariables(@RequestParam String bizType) {
+        return R.ok(BizVariableRegistry.variables(bizType));
     }
 
     /**

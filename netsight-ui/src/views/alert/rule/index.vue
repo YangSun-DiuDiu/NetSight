@@ -50,14 +50,11 @@
           <el-tag size="mini" :type="eventTypeTag(scope.row.eventType)">{{ eventTypeText(scope.row.eventType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="触发条件" width="130" align="center">
-        <template slot-scope="scope">{{ conditionText(scope.row.conditionJson) }}</template>
+      <el-table-column label="绑定模板" min-width="200" show-overflow-tooltip align="center">
+        <template slot-scope="scope">{{ templateText(scope.row.templateId) }}</template>
       </el-table-column>
       <el-table-column label="接收人" min-width="150" show-overflow-tooltip align="center">
         <template slot-scope="scope">{{ contactIdsText(scope.row.receiverStrategyJson) }}</template>
-      </el-table-column>
-      <el-table-column label="场景" min-width="150" show-overflow-tooltip align="center">
-        <template slot-scope="scope">{{ sceneText(scope.row) }}</template>
       </el-table-column>
       <el-table-column label="启用" width="80" align="center">
         <template slot-scope="scope">
@@ -86,35 +83,25 @@
           </el-col>
           <el-col :span="12">
             <el-form-item label="事件类型" prop="eventType">
-              <el-select v-model="ruleForm.eventType" placeholder="选择事件类型" style="width: 100%" @change="onEventTypeChange">
-                <el-option v-for="dict in eventTypeOptions" :key="dict.value" :label="dict.label" :value="dict.value" />
+              <el-select v-model="ruleForm.eventType" disabled style="width: 100%">
+                <el-option label="设备离线（含网关离线）" value="device_offline" />
               </el-select>
             </el-form-item>
           </el-col>
         </el-row>
-        <el-row :gutter="10">
-          <el-col :span="12">
-            <el-form-item label="触发条件" prop="conditionJson">
-              <el-select v-model="conditionSeverity" placeholder="级别条件（可不选=全部）" clearable style="width: 100%">
-                <el-option label="仅高危 critical" value="critical" />
-                <el-option label="仅一般 warning" value="warning" />
-                <el-option label="仅恢复 resolved" value="resolved" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="场景" prop="sceneCode">
-              <el-select v-model="ruleForm.sceneCode" placeholder="选择通知场景" style="width: 100%">
-                <el-option v-for="s in sceneList" :key="s.sceneCode" :label="s.sceneName" :value="s.sceneCode" />
-              </el-select>
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <el-form-item label="绑定模板" prop="templateId">
+          <el-select v-model="ruleForm.templateId" placeholder="请选择已绑定渠道实例的启用模板" filterable style="width: 100%">
+            <el-option v-for="t in templateList" :key="t.id"
+              :label="t.templateName + '（' + channelFamilyText(t.channelType) + ' / ' + channelName(t.channelId) + '）'"
+              :value="t.id" />
+          </el-select>
+          <div class="tip-text">一个规则绑定一个模板，模板决定渠道实例与消息内容；更换渠道请修改模板的绑定渠道。</div>
+        </el-form-item>
         <el-form-item label="接收人" prop="contactIds">
           <el-select v-model="ruleForm.contactIds" multiple filterable placeholder="选择通知联系人（短信/公众号按此发送）" style="width: 100%">
             <el-option v-for="c in contactOptions" :key="c.id" :label="c.name + '（' + (c.mobile || '未填手机号') + '）'" :value="c.id" />
           </el-select>
-          <div class="tip-text">选择通知联系人；留空时按场景渠道策略处理（推送类可按租户群发）。</div>
+          <div class="tip-text">选择通知联系人；留空时不发送（仅记录事件）。</div>
         </el-form-item>
         <el-form-item label="是否启用" prop="enabled">
           <el-radio-group v-model="ruleForm.enabled">
@@ -133,8 +120,9 @@
 
 <script>
 import { listRule, addRule, updateRule, delRule } from '@/api/alert/rule'
-import { listTemplateScenes } from '@/api/alert/template'
+import { listTemplate } from '@/api/alert/template'
 import { contactOptions } from '@/api/alert/contact'
+import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
 import tenantColumn from '@/mixins/tenantColumn'
 
@@ -157,32 +145,18 @@ export default {
         tenantId: undefined
       },
       eventTypeOptions: [
-        { value: 'device_offline', label: '设备离线' },
-        { value: 'device_line_abnormal', label: '链路异常' },
-        { value: 'device_recovered', label: '故障恢复' },
-        { value: 'order_dispatch', label: '工单派发' },
-        { value: 'stock_low', label: '库存预警' },
-        { value: 'manual_notify', label: '手动通知' }
+        { value: 'device_offline', label: '设备离线（含网关离线）' }
       ],
-      eventSceneMap: {
-        device_offline: 'tpl_device_offline',
-        device_line_abnormal: 'tpl_device_line',
-        device_recovered: 'tpl_device_recovered',
-        order_dispatch: 'tpl_order_dispatch',
-        stock_low: 'tpl_stock_low',
-        manual_notify: 'tpl_manual'
-      },
-      sceneList: [],
+      templateList: [],
+      channelList: [],
       contactOptions: [],
       open: false,
       submitLoading: false,
-      conditionSeverity: undefined,
       ruleForm: {
         id: undefined,
         ruleName: '',
         eventType: 'device_offline',
-        sceneCode: '',
-        conditionJson: '{}',
+        templateId: undefined,
         receiverStrategyJson: '',
         enabled: 1,
         contactIds: []
@@ -190,14 +164,15 @@ export default {
       ruleRules: {
         ruleName: [{ required: true, message: '规则名称不能为空', trigger: 'blur' }],
         eventType: [{ required: true, message: '请选择事件类型', trigger: 'change' }],
-        sceneCode: [{ required: true, message: '请选择通知场景', trigger: 'change' }]
+        templateId: [{ required: true, message: '请选择绑定模板', trigger: 'change' }]
       }
     }
   },
   created() {
     this.getList()
-    this.loadScenes()
+    this.loadTemplates()
     this.loadContacts()
+    this.loadChannels()
   },
   methods: {
     getList() {
@@ -208,10 +183,35 @@ export default {
         this.loading = false
       }).catch(() => { this.loading = false })
     },
-    loadScenes() {
-      listTemplateScenes().then(list => {
-        this.sceneList = list || []
+    loadTemplates() {
+      // 后端 GET /alert/template/list 仅接收 pageNum/pageSize/templateName/channelType/tenantId，
+      // 不接收 templateCode/enabled（传了会被忽略），故拉取后在前端过滤：
+      // 仅 device_offline 业务、启用中、且已绑定渠道实例的模板（D1：模板必须 1:1 绑渠道）
+      listTemplate({ pageNum: 1, pageSize: 200 }).then(res => {
+        this.templateList = (res.rows || []).filter(t =>
+          t.templateCode === 'device_offline' &&
+          t.enabled === 1 &&
+          t.channelId != null
+        )
       })
+    },
+    loadChannels() {
+      channelOptions().then(list => {
+        this.channelList = list || []
+      })
+    },
+    channelFamilyText(type) {
+      // 模板 channelType 存族类型 sms/wechat/pushplus（spec 3.2）；兼容历史实例类型 aliyun_sms
+      return { sms: '短信', aliyun_sms: '短信', wechat: '微信', pushplus: 'PushPlus' }[type] || (type || '未知渠道')
+    },
+    channelName(channelId) {
+      const c = this.channelList.find(x => x.id === channelId)
+      return c ? c.channelName : ('渠道#' + channelId)
+    },
+    templateText(templateId) {
+      if (templateId == null) return '-'
+      const t = this.templateList.find(x => x.id === templateId)
+      return t ? t.templateName : ('模板#' + templateId)
     },
     loadContacts() {
       contactOptions().then(list => {
@@ -235,25 +235,18 @@ export default {
       this.reset()
       this.ruleForm.id = row.id
       this.ruleForm.ruleName = row.ruleName
-      this.ruleForm.eventType = row.eventType
-      this.ruleForm.sceneCode = row.sceneCode
+      this.ruleForm.eventType = 'device_offline'
+      this.ruleForm.templateId = row.templateId
       this.ruleForm.enabled = row.enabled
       this.ruleForm.contactIds = this.contactIds(row.receiverStrategyJson)
-      try {
-        const cond = JSON.parse(row.conditionJson || '{}')
-        this.conditionSeverity = cond.severity || undefined
-      } catch (e) {
-        this.conditionSeverity = undefined
-      }
       this.open = true
       this.$nextTick(() => this.$refs.ruleForm && this.$refs.ruleForm.clearValidate())
     },
     reset() {
       this.ruleForm = {
-        id: undefined, ruleName: '', eventType: 'device_offline', sceneCode: '',
-        conditionJson: '{}', receiverStrategyJson: '', enabled: 1, contactIds: []
+        id: undefined, ruleName: '', eventType: 'device_offline', templateId: undefined,
+        receiverStrategyJson: '', enabled: 1, contactIds: []
       }
-      this.conditionSeverity = undefined
     },
     submitForm() {
       this.$refs.ruleForm.validate(valid => {
@@ -261,11 +254,8 @@ export default {
         const payload = {
           id: this.ruleForm.id,
           ruleName: this.ruleForm.ruleName,
-          eventType: this.ruleForm.eventType,
-          sceneCode: this.ruleForm.sceneCode,
-          conditionJson: this.conditionSeverity
-            ? JSON.stringify({ severity: this.conditionSeverity })
-            : '{}',
+          eventType: 'device_offline',
+          templateId: this.ruleForm.templateId,
           receiverStrategyJson: JSON.stringify({
             type: 'fixed',
             contactIds: this.ruleForm.contactIds || []
@@ -302,19 +292,6 @@ export default {
         return obj.contactIds || []
       } catch (e) { return [] }
     },
-    onEventTypeChange(eventType) {
-      const scene = this.eventSceneMap[eventType]
-      if (scene) this.ruleForm.sceneCode = scene
-    },
-    sceneText(row) {
-      if (!row) return '-'
-      if (row.sceneName) return row.sceneName
-      if (row.sceneCode) {
-        const s = this.sceneList.find(x => x.sceneCode === row.sceneCode)
-        return s ? s.sceneName : row.sceneCode
-      }
-      return '-'
-    },
     contactIdsText(json) {
       const ids = this.contactIds(json)
       if (ids.length === 0) return '-'
@@ -323,13 +300,6 @@ export default {
         return c ? c.name : ('联系人#' + id)
       })
       return names.join('、')
-    },
-    conditionText(json) {
-      try {
-        const cond = JSON.parse(json || '{}')
-        if (cond.severity) return { critical: '仅高危', warning: '仅一般', resolved: '仅恢复' }[cond.severity] || cond.severity
-        return '全部'
-      } catch (e) { return '全部' }
     },
     eventTypeText(type) {
       const map = {

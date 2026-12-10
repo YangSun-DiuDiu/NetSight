@@ -35,12 +35,6 @@ export function changeChannelStatus(id, enabled) {
   return request({ url: '/alert/channel/' + id + '/status', method: 'put', data: { enabled } })
 }
 
-// 单渠道连通性测试；target 为本次测试目标（手机号 / openid / 成员账号 / 邮箱 / PushPlus Token），仅本次生效
-// 返回 { success, errorMsg, costTime, thirdPartyMsgId, maskedTarget }
-export function testChannel(id, target) {
-  return request({ url: '/alert/channel/' + id + '/test', method: 'post', data: { target: target || '' } }).then(res => res.data)
-}
-
 // 删除
 export function delChannel(id) {
   return request({ url: '/alert/channel/' + id, method: 'delete' })

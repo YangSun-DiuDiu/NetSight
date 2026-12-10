@@ -37,24 +37,16 @@ export function delTemplate(id) {
   })
 }
 
-// 场景清单（消息模板场景变量面板，message_scene 实体）
-export function listTemplateScenes() {
+// 业务类型变量元数据（模板变量面板数据源）
+export function listBizVariables(bizType) {
   return request({
-    url: '/alert/template/scenes',
-    method: 'get'
-  }).then(res => res.data)
-}
-
-// 场景变量清单（message_variable 实体，按场景编码查询）
-export function listTemplateVariables(sceneCode) {
-  return request({
-    url: '/alert/template/variables',
+    url: '/alert/template/biz-variables',
     method: 'get',
-    params: sceneCode ? { sceneCode: sceneCode } : {}
+    params: { bizType }
   }).then(res => res.data)
 }
 
-// 模板渲染预览（后端按场景/通道/示例变量渲染）
+// 模板渲染预览（后端按业务类型/通道/示例变量渲染）
 export function previewTemplate(data) {
   return request({
     url: '/alert/template/preview',

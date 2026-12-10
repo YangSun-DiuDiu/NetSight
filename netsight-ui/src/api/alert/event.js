@@ -10,12 +10,3 @@ export function listEvent(query) {
     params: query
   }).then(res => res.data) // 解包 {total, rows}
 }
-
-// 手动发送通知（管理员主动触发）
-export function manualSend(data) {
-  return request({
-    url: '/alert/event/manual',
-    method: 'post',
-    data: data
-  })
-}

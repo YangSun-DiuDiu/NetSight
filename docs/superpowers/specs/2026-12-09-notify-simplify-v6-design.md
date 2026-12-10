@@ -95,7 +95,7 @@
 
 | 生产者 | 事件 | 处置 |
 |---|---|---|
-| `AlertPushService`（`/alert/push` webhook，`ALERTNAME_MAP` 40-52 行） | device_offline / device_line_abnormal / device_recovered / device_cpu_high / device_mem_high，未知 alertname 原样透传 | 仅保留离线映射 + 恢复映射（清键用）；删外线/CPU/内存映射；未知 alertname 仍入库不通知 |
+| `AlertPushService`（`/alert/push` webhook，`ALERTNAME_MAP` 40-52 行） | device_offline / device_line_abnormal / device_recovered 三类映射，其余 alertname（含 CPU/内存告警名）原样透传 | 保留离线/外线/恢复三类 alertname→event_type 映射；其中 `device_line_abnormal` 映射仅用于工单自动建单联动（`WorkOrderEventListener`/`WorkOrderService.FAULT_TYPE`），通知侧 `BizTypeRegistry.bizTypeOf` 返回 null、EventCenter 守卫只入库不发送；CPU/内存映射删除；未知 alertname 仍原样入库不通知 |
 | `GatewayOnlineMonitor`（66-85 行） | `gateway_offline` | D2 默认并入离线业务类型 |
 | `EdgeGatewayService.sendGatewayEvent`（295-312 行，调用点 261 行） | `gateway_recovered` | 保留事件接入，仅清去重键 |
 | `OperLogAspect`（常量 40 行、receiveEvent 114 行） | `user_operation` | 保留入库（操作日志页数据源），不匹配规则、不发送 |
@@ -263,7 +263,8 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 
 - **通用手动发送**：`AlertEventController.manual`（60-89 行）、`EventCenterService.manualEvent/dispatchManual/buildManualContext`、`EVENT_SCENE_MAP/resolveScene`、前端事件页手动弹窗与 `manualSend`、权限菜单 id=66。
 - **渠道手动测试**：`NotifyChannelController.test`（91-99 行）、`NotifyChannelService.testChannel` 及目标校验/拆分/掩码私有方法、前端渠道页测试按钮/弹窗/方法、`testChannel` API、权限菜单 id=145。
-- **其余事件通知**：`device_line_abnormal/device_cpu_high/device_mem_high/stock_low/inspection_dispatch/manual_notify` 的映射、模板、种子、生产者调用（`SparePartService` 低库存通知、`InspectionNotifier`）。
+- **其余事件通知**：`device_cpu_high/device_mem_high/stock_low/inspection_dispatch/manual_notify` 的映射、模板、种子、生产者调用（`SparePartService` 低库存通知、`InspectionNotifier`）。
+- **外线异常（R31 工单域/通知域分离）**：`device_line_abnormal` 的**通知域**模板/规则/种子/发送仍删除（v1.5.0 迁移 3.1/4.1.3）；但 `AlertPushService` 的 alertname→event_type 映射按 R31 保留，专供工单自动建单联动（`WorkOrderEventListener`/`WorkOrderService.FAULT_TYPE`），`BizTypeRegistry.bizTypeOf("device_line_abnormal")` 返回 null，EventCenter 守卫只入库不发送。
 - **自动指派派单通知**（D7）：`WorkOrderService:301-325` 通知块及对应单测。
 - **审计保留**：`user_operation` 入库与操作日志页保留，仅不发送。
 

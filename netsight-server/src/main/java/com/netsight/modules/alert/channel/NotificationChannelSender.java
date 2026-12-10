@@ -7,7 +7,7 @@ package com.netsight.modules.alert.channel;
  *
  * 新增通道开发规范（见方案 5.8）：
  * 1. 新增实现类 XxxChannelSender implements NotificationChannelSender
- * 2. getChannelType() 返回唯一通道标识（如 "sms" / "wechat" / "email"）
+ * 2. getChannelType() 返回唯一通道标识（如 "sms" / "wechat" / "pushplus"）
  * 3. send() 完成通道协议对接（API 地址/密钥从配置读取，不硬编码）
  * 4. 异常统一包装为 SendResult 返回，不向外抛运行时异常
  * 5. 每次发送记录入参、第三方返回、耗时（由通道中心统一记日志）
@@ -18,7 +18,7 @@ public interface NotificationChannelSender {
     /**
      * 通道类型标识，全局唯一，用于路由匹配
      *
-     * @return 如 "sms" / "wechat" / "email" / "dingtalk"
+     * @return 如 "sms" / "wechat" / "pushplus"
      */
     String getChannelType();
 

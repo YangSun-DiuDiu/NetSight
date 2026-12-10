@@ -75,7 +75,7 @@ public class NotificationTemplateController {
     }
 
     /**
-     * 业务类型变量元数据（模板变量面板数据源，替代 message_variable 字典表）
+     * 业务类型变量元数据（模板变量面板数据源）
      */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:template:list')")
     @GetMapping("/biz-variables")

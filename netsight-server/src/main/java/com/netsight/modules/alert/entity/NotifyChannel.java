@@ -18,7 +18,7 @@ public class NotifyChannel extends BaseEntity {
     /** 所属租户ID */
     private Long tenantId;
 
-    /** 渠道类型：aliyun_sms/tencent_sms/dingtalk/wechat_work/wechat_app/feishu/serverchan/pushplus/email/webhook */
+    /** 渠道类型：aliyun_sms/wechat/pushplus（v6 三族） */
     private String channelType;
 
     /** 实例名称（如"厂区钉钉告警群"） */

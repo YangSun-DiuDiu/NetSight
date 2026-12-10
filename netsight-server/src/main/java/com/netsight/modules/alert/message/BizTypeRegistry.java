@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 消息业务类型白名单（替代 message_scene 字典表）。
+ * 消息业务类型白名单（v6 统一模型）。
  * 仅三类：设备离线通知、工单派单通知、登录验证码；事件中心只处理设备离线。
  */
 public final class BizTypeRegistry {

@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 三业务类型的模板变量元数据（替代 message_variable 表与旧场景字典条目）。
+ * 消息业务变量白名单（v6 统一模型）。
  * key 为模板占位符权威名（snake_case），前端变量面板与短信渲染校验共用。
  * 本类仅为业务变量白名单（键/标签/类型/示例/说明）；是否必填由短信模板行
  * render_spec_json.vars[].required 决定，R15 起本类不再承载 required。

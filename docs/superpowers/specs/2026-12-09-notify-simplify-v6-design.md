@@ -13,7 +13,7 @@
 | 编号 | 决策点 | 最终结论 |
 |---|---|---|
 | **D1** | 命中规则后渠道发送语义 | **1:1:1 单渠道模型（用户拍板，不做 fan-out）**：**一个模板只绑定一个渠道实例；一个规则只绑定一个模板**。设备离线事件命中规则后，经「规则 → 模板 → 渠道实例」链路**只发送一次**；短信/微信/PushPlus 三族是模板可选的渠道类型，一个规则在同一时刻只走其中一个。 |
-| D2 | 「设备离线通知」事件范围 | **网络设备离线 `device_offline` + 边缘网关离线 `gateway_offline` 合并**为同一业务类型，共用模板与规则；外线异常/CPU/内存/库存等通知全删。 |
+| D2 | 「设备离线通知」事件范围 | **网络设备离线 `device_offline` + 边缘网关离线 `gateway_offline` 合并**为同一业务类型，共用模板与规则；外线异常/CPU/内存/库存等通知全删。（注：device_line_abnormal 的 alertname→event_type 映射按 R31 保留给工单自动建单联动，通知域仍不发送，见 2.5/4.4） |
 | D3 | 点检任务通知 `InspectionNotifier`（在途任务 #170） | **删除**：删 Notifier 及 `InspectionService` 两处调用；点检任务本体（#168/#169/#171-174）不受影响，#170 取消。 |
 | D4 | 短信供应商范围 | **仅保留阿里云短信 `aliyun_sms`**（115 生产与登录验证码均走它，渠道实例 id=3）；删除腾讯云 Sender/meta/种子。 |
 | D5 | 模板编码与日志列命名 | **去掉 `tpl_` 前缀**：`template_code` 取值改为 `device_offline/order_dispatch/login_code`；`notification_log.scene_code` 列改名 `biz_type` 并同步历史值。 |
@@ -88,7 +88,7 @@
   - `EVENT_SCENE_MAP`（66-74 行）8 条事件→场景映射；`DEDUP_TTL=24h`（60 行）；
   - `receiveEvent`（102-132 行）同步入库 + afterCommit 异步 `asyncProcess`（161-249 行）：发 Spring `AlertEvent`（工单自动生成联动，**保留**）→ `device_recovered` 清去重键（176-184）→ 查租户启用规则按 `eventType` 相等 + `condition` 匹配（192-204）→ 解析联系人 → Redis SETNX 24h 去重（211-221，key `netsight:event:dedup:<bizId>:<eventType>`）→ `resolveScene`（299 行起）→ `dispatchByScene`（226）→ 回写 sent/failed/part_failed（229-231）→ WS 广播（235-244）；
   - `manualEvent`（140-156）、`dispatchManual`（257-274）、`buildManualContext`（280-294）为手动发送专用，**删除**。
-- `MessageContext`（14-119 行）：字段 `scene` + Builder `builder(scene, tenantId, bizId)`；`MessageContextFactory` 补 `tenant_name/severity_text/event_state/time` 公共变量（保留，参数改名）。
+- `MessageContext`（14-119 行）：字段 `scene` + Builder `builder(scene, tenantId, bizId)`；公共变量 `tenant_name/severity_text/event_state/time` 由 EventCenterService/WorkOrderNotifier/WechatTemplatePayload 在各自链路补齐（`MessageContextFactory` 已随 T11 删除）。
 - `NotificationLog` 实体（15-76 行）：`sceneCode`（33 行）、`eventType/ruleId/ruleName/channelType/channelId/templateId/receiversJson/recipientResultsJson/content/payloadJson/contextJson/bizId/success/errorMsg/thirdPartyMsgId/costTime/retryCount`；`NotificationLogService` 不按 scene 过滤；日志页 `log/index.vue` 不显示 scene 列（显示事件类型/规则/通道/结果等），**列改名对前端零影响**。
 
 ### 2.5 事件生产者（7 类）
@@ -170,7 +170,7 @@
 | `order_dispatch` | `order_no`、`repairer_name`、`fault_desc`、`device_name`、`device_ip`、`device_type`、`location`、`content`、`tenant_name`、`time` |
 | `login_code` | `code`、`expire_minutes`、`phone_masked` |
 
-  公共变量 `tenant_name/severity_text/event_state/time` 继续由 `MessageContextFactory.enrich` 补齐。
+  公共变量 `tenant_name/severity_text/event_state/time` 由 EventCenterService/WorkOrderNotifier/WechatTemplatePayload 补齐（`MessageContextFactory` 已随 T11 删除）。
 - **短信物理模板契约（R15/D9，数据驱动，禁止 Java 常量）**：阿里云控制台审核通过的物理模板（`SMS_xxx` 编号、供应商变量名如 `${deviceName}`、变量个数与顺序、必填性）是**运营数据**，存于短信模板行 `notification_template.render_spec_json`（JSON 列 v1.4.0 已建，列注释即「通道私有渲染参数（短信模板号/微信字段等）」），sms 族结构：
 
   ```json
@@ -291,7 +291,7 @@ EdgeGatewayService 网关事件 ───────┘            │ afterCom
 | `entity/NotificationLog.java` | `sceneCode` → `bizType`（`@TableField("biz_type")` 或依赖驼峰映射），注释更新 |
 | `entity/NotificationTemplate.java` | 删 v5 未建列的 `variablesJson/receiverStrategyJson`；`templateCode` 注释改为业务类型编码 |
 | `message/MessageContext.java` | `scene` → `bizType`，`Builder.builder(bizType,...)`，`getVar` 逻辑不变 |
-| `message/MessageContextFactory.java` | 入参 `scene` → `bizType`，公共变量补齐逻辑不变 |
+| `message/MessageContextFactory.java` | **T11 整类删除**（v5 遗留）；公共变量补齐职责分布到 EventCenterService/WorkOrderNotifier/WechatTemplatePayload |
 | `message/MessagePreviewRequest.java` | `sceneCode` → `bizType` |
 | `mapper/NotificationTemplateMapper.java` | `selectSceneTemplate`→`selectBoundTemplate`（单条，验证码/派单/兜底用，SQL 不变仅改名与参数名）；`selectEnabledByScene` 若仅 fan-out 设想使用则删除（grep 确认）；`countEnabledSameSceneType`（v5 新增）无调用方则删除；其余方法参数名 `sceneCode`→`bizType`，SQL 不变 |
 | `service/NotificationTemplateService.java` | 唯一性保持 `(tenant,templateCode)`；新增 bizType 白名单与渠道族白名单校验；**删除保护：被规则 `template_id` 引用时禁止删除**；`preview` 入参改名；移除对 scene 字典的依赖（若有）；**R15 新增短信 spec 保存校验（T6）**：sms 族 `specVersion=2` 行启用（enabled=1）时 `providerTemplateCode` 必填，否则只能存 `needs_config=1` 草稿；`vars[].source` 必须 ∈ `BizVariableRegistry.keys(bizType)`、`provider` 非空、provider/source 不重复，错误中文定位到具体变量行 |

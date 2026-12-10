@@ -43,7 +43,7 @@ import java.util.Map;
 
 /**
  * 事件中心（事件驱动 + 规则路由）
- * 职责：事件统一接入入库 → 按 event_type 匹配路由规则 → 去重限流 → 统一派发服务按场景派发
+ * 职责：事件统一接入入库 → 按归一化 bizType 匹配路由规则 → 去重限流 → 按规则绑定模板单次派发
  * 业务、事件、消息模型三层解耦：业务只上报事件，事件中心不关心通道实现，派发服务不关心事件来源
  */
 @Slf4j
@@ -54,7 +54,7 @@ public class EventCenterService {
     private static final String DEDUP_KEY_PREFIX = "netsight:event:dedup:";
 
     /**
-     * 去重窗口：同一 biz_id + event_type 在该窗口内只发送一次。
+     * 去重窗口：同一 biz_id + bizType（归一化业务类型）在该窗口内只发送一次。
      * 此前为 5 分钟 —— 设备持续离线时 AlertManager 周期性重复推送，每 5 分钟重发一次相同内容，
      * 长时间累积触发 PushPlus 等第三方通道"相同内容/频率过快"风控（code=999）导致后续全部拒收。
      * 改为 24 小时：设备持续离线期间只通知一次；设备恢复事件到达时清除对应去重键，
@@ -70,7 +70,7 @@ public class EventCenterService {
     private final ObjectMapper objectMapper;
     private final SysTenantMapper tenantMapper;
     private final NotificationContactService contactService;
-    /** 统一消息派发服务：规则触发与手动通知的唯一派发入口。 */
+    /** 统一消息派发服务：按规则模板单次派发的唯一入口。 */
     private final MessageDispatchService dispatchService;
     /**
      * 自身代理（@Async 走 Spring AOP 代理，同类内部调用 this.asyncProcess() 会绕过代理导致同步执行）：
@@ -83,7 +83,7 @@ public class EventCenterService {
 
     /**
      * 事件统一接入（同步入库，异步处理，不阻塞业务）
-     * webhook / 手动触发 / 业务模块均调用此入口
+     * webhook / 业务模块均调用此入口
      * REQUIRES_NEW：从业务事务内调用时立即提交，确保异步处理能读到事件
      *
      * @param event 事件（tenantId 必须已赋值）
@@ -166,6 +166,11 @@ public class EventCenterService {
             if (bizType == null) {
                 markEvent(eventId, "sent", null, null);
                 log.info("事件[{}]{}不属于通知业务类型，仅记录不发送", eventId, event.getEventType());
+                return;
+            }
+            if (!BizTypeRegistry.DEVICE_OFFLINE.equals(bizType)) {
+                markEvent(eventId, "sent", null, null);
+                log.info("事件[{}]{}不属于设备离线通知业务，仅记录不发送", eventId, event.getEventType());
                 return;
             }
 
@@ -280,7 +285,7 @@ public class EventCenterService {
     }
 
     /**
-     * 组装统一消息上下文（设备类事件场景）：变量只写 snake_case，labels_json 合并保留；
+     * 组装统一消息上下文（设备类事件上下文）：变量只写 snake_case，labels_json 合并保留；
      * 不设 jumpUrl——跳转行为仍由模板行/通道 config 决定，避免 H5 路径口径漂移。
      */
     private MessageContext buildMessageContext(EventRecord event, String bizType) {

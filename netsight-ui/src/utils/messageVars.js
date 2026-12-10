@@ -1,8 +1,7 @@
 /**
- * 消息模板场景变量工具函数
- * 供消息模板页「场景变量清单 / 插入占位符 / 渲染预览」使用
- * 变量实体：message_variable（id/sceneCode/varName/varType/required/example/description/sortNo）
- * 场景实体：message_scene（sceneCode/sceneName/varGroup/module/titleTemplate/jumpUrlTemplate/enabled/remark）
+ * 消息模板业务变量工具函数
+ * 供消息模板页「业务变量清单 / 插入占位符 / 渲染预览」使用
+ * 变量实体：后端 VariableDef（key/label/type/example/description），前端归一为 varName 口径
  */
 
 // 占位符正则：{{var_name}}，允许花括号内出现空白
@@ -45,40 +44,9 @@ export function renderTemplateLocally(text, vars) {
   return { rendered, missing }
 }
 
-/**
- * 变量按来源分组：
- *  - public：sceneCode === '*' 公共变量
- *  - group：sceneCode === 场景 varGroup 场景变量组
- *  - scene：sceneCode === 场景 sceneCode 场景专属变量
- *  - other：其余未归类变量
- * @param {Array} variables message_variable 列表
- * @param {Object} scene message_scene 实体
- * @returns {{ public: Array, group: Array, scene: Array, other: Array }}
- */
-export function groupVariables(variables, scene) {
-  const groups = { public: [], group: [], scene: [], other: [] }
-  const varGroup = scene ? scene.varGroup : ''
-  const sceneCode = scene ? scene.sceneCode : ''
-  ;(variables || []).forEach(v => {
-    if (v.sceneCode === '*') {
-      groups.public.push(v)
-    } else if (varGroup && v.sceneCode === varGroup) {
-      groups.group.push(v)
-    } else if (sceneCode && v.sceneCode === sceneCode) {
-      groups.scene.push(v)
-    } else {
-      groups.other.push(v)
-    }
-  })
-  Object.keys(groups).forEach(key => {
-    groups[key].sort(bySortNo)
-  })
-  return groups
-}
-
-// required 为 Integer（0/1），兼容字符串 '1'
+// required 兼容 boolean / Integer(0|1) / 字符串 '1'
 export function isRequired(variable) {
-  return variable && (variable.required === 1 || variable.required === '1')
+  return variable && (variable.required === true || variable.required === 1 || variable.required === '1')
 }
 
 // 接口不可用时的内置常用变量（降级展示，不阻断编辑）
@@ -101,22 +69,18 @@ export const FALLBACK_VARIABLES = [
 
 /**
  * 依据变量字典生成示例变量键值对：优先使用 example，其次按变量名/类型给兜底示例值
- * @param {Array} variables message_variable 列表
+ * @param {Array} variables 变量清单（varName/varType 或后端 key/type 口径）
  * @returns {Object}
  */
 export function buildSampleVars(variables) {
   const vars = {}
   ;(variables || []).forEach(v => {
-    if (!v || !v.varName) return
-    vars[v.varName] = v.example != null && v.example !== '' ? v.example : fallbackValue(v.varName, v.varType)
+    if (!v) return
+    const name = v.varName || v.key
+    if (!name) return
+    vars[name] = v.example != null && v.example !== '' ? v.example : fallbackValue(name, v.varType || v.type)
   })
   return vars
-}
-
-function bySortNo(a, b) {
-  const sa = a.sortNo == null ? 0 : a.sortNo
-  const sb = b.sortNo == null ? 0 : b.sortNo
-  return sa - sb
 }
 
 function fallbackValue(varName, varType) {

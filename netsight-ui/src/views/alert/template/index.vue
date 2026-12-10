@@ -38,6 +38,7 @@
       <el-table-column label="模板名称" width="220" align="left">
         <template slot-scope="scope">
           <div class="tpl-name">{{ scope.row.templateName }}</div>
+          <el-tag v-if="scope.row.needsConfig === 1" size="mini" type="warning" class="needs-tag">待配置</el-tag>
         </template>
       </el-table-column>
       <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
@@ -52,7 +53,7 @@
         <template slot-scope="scope">
           <span class="channel-cell">
             <i class="channel-dot" :class="channelDotClass(scope.row.channelType)"></i>
-            <span class="ch-type">{{ channelTypeName(scope.row.channelType) }}</span>
+            <span class="ch-type">{{ familyText(scope.row.channelType) }}</span>
             <span v-if="instanceName(scope.row)" class="ch-inst">· {{ instanceName(scope.row) }}</span>
           </span>
         </template>
@@ -98,11 +99,13 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="模板编码" prop="templateCode">
-                <el-input v-model="templateForm.templateCode" :disabled="!!templateForm.id" class="code-input" placeholder="如 tpl_order_dispatch">
-                  <el-button v-if="!!templateForm.id" slot="append" icon="el-icon-document-copy" @click="copyCode">复制</el-button>
-                </el-input>
-                <div class="field-tip">场景编码即模板编码，同一租户下每个场景仅保留一份模板，创建后不可修改</div>
+              <el-form-item label="业务类型" prop="templateCode">
+                <el-select v-model="templateForm.templateCode" :disabled="!!templateForm.id" placeholder="选择业务类型" style="width: 100%" @change="onBizTypeChange">
+                  <el-option label="设备离线通知（device_offline）" value="device_offline" />
+                  <el-option label="工单派单通知（order_dispatch）" value="order_dispatch" />
+                  <el-option label="登录验证码（login_code，系统内置）" value="login_code" />
+                </el-select>
+                <div class="field-tip">模板编码即业务类型，创建后不可修改；登录验证码模板由系统内置，一般无需新建</div>
               </el-form-item>
             </el-col>
           </el-row>
@@ -118,7 +121,7 @@
             </el-col>
             <el-col :span="12">
               <el-form-item label="通道类型">
-                <el-input :value="channelTypeName(templateForm.channelType)" disabled placeholder="选择通道后自动识别" />
+                <el-input :value="familyText(templateForm.channelType)" disabled placeholder="选择通道后自动识别" />
               </el-form-item>
             </el-col>
           </el-row>
@@ -142,60 +145,58 @@
               <div class="var-search">
                 <el-input v-model="varKeyword" size="mini" prefix-icon="el-icon-search" placeholder="搜索变量或说明" />
               </div>
-              <div v-if="activeSceneCode" class="var-panel-tip">当前场景：{{ currentScene ? currentScene.sceneName : templateForm.templateCode || '未填写' }}</div>
+              <div v-if="templateForm.templateCode" class="var-panel-tip">当前业务类型：{{ bizTypeLabel(templateForm.templateCode) }}</div>
               <div v-if="varsDegraded" class="var-panel-tip warn">变量清单加载失败，当前展示内置常用变量</div>
               <div v-loading="varsLoading" class="var-scroll">
-                <div v-if="!hasVariables && !varsLoading" class="var-empty">请先选择场景查看可用变量</div>
-                <template v-if="hasVariables">
-                  <template v-if="filteredVariables.public.length">
-                    <div class="var-group">公共变量 <span>{{ filteredVariables.public.length }}</span></div>
-                    <div v-for="v in filteredVariables.public" :key="v.varName" class="var-item" @click="insertVariable(v.varName)">
-                      <div class="var-head">
-                        <span class="var-name">{{ v.varName }}</span>
-                        <i v-if="isRequired(v)" class="req-dot" title="必填"></i>
-                      </div>
-                      <div v-if="v.description" class="var-desc">{{ v.description }}</div>
-                      <div v-if="v.example" class="var-example">示例：{{ v.example }}</div>
-                    </div>
-                  </template>
-                  <template v-if="filteredVariables.group.length">
-                    <div class="var-group">场景变量组 <span>{{ filteredVariables.group.length }}</span></div>
-                    <div v-for="v in filteredVariables.group" :key="v.varName" class="var-item" @click="insertVariable(v.varName)">
-                      <div class="var-head">
-                        <span class="var-name">{{ v.varName }}</span>
-                        <i v-if="isRequired(v)" class="req-dot" title="必填"></i>
-                      </div>
-                      <div v-if="v.description" class="var-desc">{{ v.description }}</div>
-                      <div v-if="v.example" class="var-example">示例：{{ v.example }}</div>
-                    </div>
-                  </template>
-                  <template v-if="filteredVariables.scene.length">
-                    <div class="var-group">场景专属变量 <span>{{ filteredVariables.scene.length }}</span></div>
-                    <div v-for="v in filteredVariables.scene" :key="v.varName" class="var-item" @click="insertVariable(v.varName)">
-                      <div class="var-head">
-                        <span class="var-name">{{ v.varName }}</span>
-                        <i v-if="isRequired(v)" class="req-dot" title="必填"></i>
-                      </div>
-                      <div v-if="v.description" class="var-desc">{{ v.description }}</div>
-                      <div v-if="v.example" class="var-example">示例：{{ v.example }}</div>
-                    </div>
-                  </template>
-                  <template v-if="filteredVariables.other.length">
-                    <div class="var-group">其他变量 <span>{{ filteredVariables.other.length }}</span></div>
-                    <div v-for="v in filteredVariables.other" :key="v.varName" class="var-item" @click="insertVariable(v.varName)">
-                      <div class="var-head">
-                        <span class="var-name">{{ v.varName }}</span>
-                        <i v-if="isRequired(v)" class="req-dot" title="必填"></i>
-                      </div>
-                      <div v-if="v.description" class="var-desc">{{ v.description }}</div>
-                      <div v-if="v.example" class="var-example">示例：{{ v.example }}</div>
-                    </div>
-                  </template>
-                </template>
+                <div v-if="!hasVariables && !varsLoading" class="var-empty">请先选择业务类型查看可用变量</div>
+                <div v-for="v in filteredVariables" :key="v.varName" class="var-item" @click="insertVariable(v.varName)">
+                  <div class="var-head">
+                    <span class="var-name">{{ v.varName }}</span>
+                  </div>
+                  <div v-if="v.description" class="var-desc">{{ v.description }}</div>
+                  <div v-if="v.example" class="var-example">示例：{{ v.example }}</div>
+                </div>
               </div>
               <div class="var-foot">点击变量插入到光标位置</div>
             </div>
           </div>
+        </div>
+
+        <!-- 短信物理模板契约（R15/D9；渠道页不出现这些字段） -->
+        <div class="tpl-section" v-if="isSmsFamily">
+          <div class="section-head">
+            <div class="section-title">短信物理模板契约</div>
+            <div class="section-hint">供应商模板号 + 有序变量映射</div>
+          </div>
+          <el-alert v-if="needsConfigWarning" type="warning" :closable="false" show-icon
+            title="未配置供应商模板号：启用前必须补齐 SMS_xxx，或先关闭「启用」存为待配置草稿"
+            style="margin-bottom:12px" />
+          <div v-if="specLegacy" class="var-panel-tip warn">历史模板未包含有序变量映射（旧 paramMap 形态），请按供应商模板重新映射后保存</div>
+          <el-form-item label="供应商模板号">
+            <el-input v-model="providerTemplateCode" placeholder="如 SMS_512231197，可空" style="max-width:320px" />
+            <div class="field-tip">阿里云控制台审核通过的模板编号；已启用模板必须填写，否则请先关闭「启用」存为待配置草稿</div>
+          </el-form-item>
+          <div class="spec-head">
+            <span>供应商变量名</span><span>平台变量</span><span>必填</span><span>顺序 / 操作</span>
+          </div>
+          <div v-for="(v, index) in specVars" :key="index" class="spec-row">
+            <el-input v-model="v.provider" placeholder="如 deviceName" />
+            <el-select v-model="v.source" filterable placeholder="选择业务变量" style="width:100%">
+              <el-option v-for="opt in variableList" :key="opt.varName"
+                :label="opt.varName + (opt.label ? '（' + opt.label + '）' : '')" :value="opt.varName" />
+            </el-select>
+            <el-switch v-model="v.required" :active-value="true" :inactive-value="false" />
+            <div class="spec-ops">
+              <el-button type="text" icon="el-icon-top" :disabled="index === 0" @click="moveSpecVar(index, -1)" />
+              <el-button type="text" icon="el-icon-bottom" :disabled="index === specVars.length - 1" @click="moveSpecVar(index, 1)" />
+              <el-button type="text" icon="el-icon-close" @click="removeSpecVar(index)" />
+            </div>
+          </div>
+          <div class="map-actions">
+            <el-button size="mini" icon="el-icon-plus" @click="addSpecVar">添加变量</el-button>
+            <el-button size="mini" icon="el-icon-magic-stick" @click="fillRecommendedSpec">按推荐映射填充</el-button>
+          </div>
+          <div class="field-tip">顺序必须与供应商模板变量顺序一致；供应商变量名与平台变量均不可重复；推荐仅作填充，最终以供应商审核模板为准</div>
         </div>
 
         <!-- 微信公众号渠道 -->
@@ -214,21 +215,12 @@
                 </el-form-item>
               </el-col>
             </el-row>
-            <el-form-item label="场景变量" class="wechat-scene">
-              <el-select v-model="activeSceneCode" placeholder="选择场景后加载变量" size="mini" style="width: 100%" @change="onSceneChange">
-                <el-option v-for="s in sceneList" :key="s.sceneCode" :label="s.sceneName" :value="s.sceneCode">
-                  <span>{{ s.sceneName }}</span>
-                  <span v-if="s.remark" class="opt-remark">{{ s.remark }}</span>
-                </el-option>
-              </el-select>
-              <div class="field-tip">当前模板编码：{{ templateForm.templateCode || '未填写' }}；场景仅影响变量清单与预览</div>
-            </el-form-item>
           </div>
 
           <div class="tpl-section">
             <div class="section-head">
               <div class="section-title">字段映射</div>
-              <div class="section-hint">{{ wechatFields.length }} 个字段 · 场景 {{ templateForm.templateCode || '未填写' }}</div>
+              <div class="section-hint">{{ wechatFields.length }} 个字段 · 业务类型 {{ bizTypeLabel(templateForm.templateCode) }}</div>
             </div>
             <div class="map-head">
               <span>字段名</span><span>变量</span><span>默认值</span><span></span>
@@ -239,7 +231,7 @@
                 <el-input ref="wechatValueInput" v-model="f.value" :placeholder="'如 {{device_name}}'" />
                 <el-popover placement="bottom" trigger="click" width="280" :ref="'wechatVarPop' + index" popper-class="wechat-var-pop">
                   <div class="var-pop-body">
-                    <div v-if="!hasVariables" class="var-empty">请先选择场景加载变量</div>
+                    <div v-if="!hasVariables" class="var-empty">请先选择业务类型加载变量</div>
                     <div v-for="v in flattenVariables" :key="v.varName" class="var-item" @click="insertWechatVariable(index, v.varName)">
                       <div class="var-head">
                         <span class="var-name">{{ v.varName }}</span>
@@ -310,11 +302,11 @@
 </template>
 
 <script>
-import { listTemplate, addTemplate, updateTemplate, delTemplate, listTemplateScenes, listTemplateVariables, previewTemplate } from '@/api/alert/template'
+import { listTemplate, addTemplate, updateTemplate, delTemplate, listBizVariables, previewTemplate } from '@/api/alert/template'
 import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
 import tenantColumn from '@/mixins/tenantColumn'
-import { groupVariables, isRequired, extractPlaceholders, renderTemplateLocally, buildSampleVars, FALLBACK_VARIABLES } from '@/utils/messageVars'
+import { isRequired, extractPlaceholders, renderTemplateLocally, buildSampleVars, FALLBACK_VARIABLES } from '@/utils/messageVars'
 
 export default {
   name: 'AlertTemplate',
@@ -336,18 +328,9 @@ export default {
         tenantId: undefined
       },
       channelTypeOptions: [
-        { value: 'aliyun_sms', label: '阿里云短信' },
-        { value: 'tencent_sms', label: '腾讯云短信' },
-        { value: 'sms', label: '短信（通用）' },
+        { value: 'sms', label: '短信' },
         { value: 'wechat', label: '微信公众号' },
-        { value: 'dingtalk', label: '钉钉群机器人' },
-        { value: 'wechat_work', label: '企业微信群机器人' },
-        { value: 'wechat_app', label: '企业微信应用消息' },
-        { value: 'feishu', label: '飞书群机器人' },
-        { value: 'serverchan', label: 'Server酱' },
-        { value: 'pushplus', label: 'PushPlus 推送' },
-        { value: 'email', label: '邮件' },
-        { value: 'webhook', label: '通用 Webhook' }
+        { value: 'pushplus', label: 'PushPlus 推送' }
       ],
       open: false,
       submitLoading: false,
@@ -355,12 +338,12 @@ export default {
       wechatTemplateId: '',
       wechatUrl: '',
       showWechatJson: false,
-      sceneList: [],
-      activeSceneCode: '',
       variableList: [],
       varsLoading: false,
       varsDegraded: false,
-      activeGroups: ['public', 'group', 'scene', 'other'],
+      providerTemplateCode: '',
+      specVars: [],
+      specLegacy: false,
       previewOpen: false,
       previewLoading: false,
       previewLocal: false,
@@ -370,13 +353,13 @@ export default {
         id: undefined,
         templateCode: '',
         templateName: '',
-        channelType: 'wechat',
+        channelType: '',
         channelId: undefined,
         content: '',
         enabled: 1
       },
       templateRules: {
-        templateCode: [{ required: true, message: '模板编码不能为空', trigger: 'blur' }],
+        templateCode: [{ required: true, message: '请选择业务类型', trigger: 'change' }],
         templateName: [{ required: true, message: '模板名称不能为空', trigger: 'blur' }],
         channelId: [{ required: true, message: '请选择绑定通道', trigger: 'change' }],
         content: [{ required: true, message: '模板内容不能为空', trigger: 'blur' }]
@@ -390,29 +373,24 @@ export default {
     wechatJsonPreview() {
       return JSON.stringify(this.buildWechatContent(), null, 2)
     },
-    currentScene() {
-      return this.sceneList.find(s => s.sceneCode === this.activeSceneCode) || null
+    isSmsFamily() {
+      return ['sms', 'aliyun_sms', 'tencent_sms'].indexOf(this.templateForm.channelType) >= 0
     },
-    variableGroups() {
-      return groupVariables(this.variableList, this.currentScene)
+    needsConfigWarning() {
+      return this.isSmsFamily && this.templateForm.enabled === 1 && !(this.providerTemplateCode || '').trim()
     },
     filteredVariables() {
       const kw = (this.varKeyword || '').trim().toLowerCase()
-      if (!kw) return this.variableGroups
-      const match = v => !kw || (v.varName || '').toLowerCase().includes(kw) || (v.description || '').toLowerCase().includes(kw)
-      return {
-        public: this.variableGroups.public.filter(match),
-        group: this.variableGroups.group.filter(match),
-        scene: this.variableGroups.scene.filter(match),
-        other: this.variableGroups.other.filter(match)
-      }
+      if (!kw) return this.variableList
+      return this.variableList.filter(v =>
+        (v.varName || '').toLowerCase().includes(kw) ||
+        (v.description || '').toLowerCase().includes(kw))
     },
     hasVariables() {
       return this.variableList && this.variableList.length > 0
     },
     flattenVariables() {
-      const g = this.variableGroups
-      return g.public.concat(g.group).concat(g.scene).concat(g.other)
+      return this.variableList
     },
     contentLength() {
       return (this.templateForm.content || '').length
@@ -424,7 +402,7 @@ export default {
   created() {
     this.getList()
     this.loadChannels()
-    this.loadScenes()
+    this.loadBizVariables()
   },
   methods: {
     // 模板内直接调用，需暴露到 Vue 实例（导入函数默认不在 this 上）
@@ -434,31 +412,124 @@ export default {
         this.channelInstanceList = rows || []
       }).catch(() => { this.channelInstanceList = [] })
     },
-    loadScenes() {
-      listTemplateScenes().then(rows => {
-        this.sceneList = rows || []
-        this.correctSceneAfterLoaded()
-      }).catch(() => { this.sceneList = [] })
-    },
-    correctSceneAfterLoaded() {
-      // 场景清单异步返回后校正：已按模板编码带出场景但变量清单为空时，再拉一次
-      if (this.activeSceneCode && !this.variableList.length) {
-        this.loadVariables(this.activeSceneCode)
+    loadBizVariables(bizType) {
+      if (!bizType) {
+        this.variableList = []
+        return
       }
-    },
-    onSceneChange(sceneCode) {
-      this.loadVariables(sceneCode)
-    },
-    loadVariables(sceneCode) {
       this.varsLoading = true
       this.varsDegraded = false
-      listTemplateVariables(sceneCode).then(rows => {
-        this.variableList = rows || []
+      listBizVariables(bizType).then(rows => {
+        // 后端 VariableDef 序列化为 key/label/type/example/description，
+        // 归一化为页面既有 varName 口径；FALLBACK_VARIABLES 本身已是 varName 口径
+        this.variableList = (rows || []).map(v => ({
+          ...v,
+          varName: v.key || v.varName
+        }))
       }).catch(() => {
         // 变量清单请求失败：降级为内置常用变量并给出灰色提示，不阻断编辑
         this.variableList = FALLBACK_VARIABLES.slice()
         this.varsDegraded = true
       }).finally(() => { this.varsLoading = false })
+    },
+    onBizTypeChange(code) {
+      this.varKeyword = ''
+      this.loadBizVariables(code)
+    },
+    bizTypeLabel(code) {
+      return { device_offline: '设备离线', order_dispatch: '工单派单', login_code: '登录验证码' }[code] || code
+    },
+    familyOfInstance(instanceType) {
+      if (instanceType === 'aliyun_sms' || instanceType === 'tencent_sms' || instanceType === 'sms') return 'sms'
+      if (instanceType === 'wechat' || instanceType === 'wechat_mp') return 'wechat'
+      if (instanceType === 'pushplus') return 'pushplus'
+      return instanceType
+    },
+    // ---------- 短信物理模板契约（R15/D9） ----------
+    addSpecVar() {
+      this.specVars.push({ provider: '', source: '', required: true })
+    },
+    removeSpecVar(index) {
+      this.specVars.splice(index, 1)
+    },
+    moveSpecVar(index, delta) {
+      const to = index + delta
+      if (to < 0 || to >= this.specVars.length) return
+      const rows = this.specVars.slice()
+      const tmp = rows[index]
+      rows[index] = rows[to]
+      rows[to] = tmp
+      this.specVars = rows
+    },
+    fillRecommendedSpec() {
+      const defaults = {
+        device_offline: [
+          { provider: 'deviceName', source: 'device_name', required: true },
+          { provider: 'deviceIp', source: 'device_ip', required: true },
+          { provider: 'time', source: 'time', required: true },
+          { provider: 'location', source: 'location', required: false },
+          { provider: 'tenantName', source: 'tenant_name', required: false }
+        ],
+        order_dispatch: [
+          { provider: 'orderNo', source: 'order_no', required: true },
+          { provider: 'repairerName', source: 'repairer_name', required: true },
+          { provider: 'deviceName', source: 'device_name', required: true },
+          { provider: 'deviceIp', source: 'device_ip', required: true }
+        ],
+        login_code: [
+          { provider: 'code', source: 'code', required: true }
+        ]
+      }
+      const rows = defaults[this.templateForm.templateCode]
+      if (!rows) {
+        this.$modal.msgWarning('当前业务类型暂无推荐映射，请手工添加')
+        return
+      }
+      this.specVars = rows.map(r => ({ ...r }))
+    },
+    validateSpecVars() {
+      const seenProvider = {}
+      const seenSource = {}
+      for (let i = 0; i < this.specVars.length; i++) {
+        const row = this.specVars[i]
+        const provider = (row.provider || '').trim()
+        const source = (row.source || '').trim()
+        if (!provider) { this.$modal.msgError('第 ' + (i + 1) + ' 行供应商变量名不能为空'); return false }
+        if (!source) { this.$modal.msgError('第 ' + (i + 1) + ' 行平台变量不能为空'); return false }
+        if (seenProvider[provider]) { this.$modal.msgError('第 ' + (i + 1) + ' 行供应商变量名[' + provider + ']重复'); return false }
+        if (seenSource[source]) { this.$modal.msgError('第 ' + (i + 1) + ' 行平台变量[' + source + ']重复'); return false }
+        seenProvider[provider] = true
+        seenSource[source] = true
+      }
+      return true
+    },
+    buildRenderSpecJson() {
+      return JSON.stringify({
+        providerTemplateCode: (this.providerTemplateCode || '').trim(),
+        vars: this.specVars.map(v => ({
+          provider: (v.provider || '').trim(),
+          source: (v.source || '').trim(),
+          required: v.required === true
+        }))
+      })
+    },
+    parseRenderSpecJson(json) {
+      if (!json) return { providerTemplateCode: '', vars: [], legacy: false }
+      try {
+        const obj = JSON.parse(json)
+        const vars = Array.isArray(obj.vars) ? obj.vars.map(v => ({
+          provider: v.provider || '',
+          source: v.source || '',
+          required: v.required === true
+        })) : []
+        return {
+          providerTemplateCode: obj.providerTemplateCode || '',
+          vars: vars,
+          legacy: !Array.isArray(obj.vars) && !!obj.paramMap
+        }
+      } catch (e) {
+        return { providerTemplateCode: '', vars: [], legacy: true }
+      }
     },
     getList() {
       this.loading = true
@@ -480,7 +551,8 @@ export default {
       // 选中实例后自动带出 channelType 作为类型兜底
       const ch = this.channelInstanceList.find(c => c.id === id)
       if (ch) {
-        this.templateForm.channelType = ch.channelType
+        // 模板侧 channel_type 存族类型；实例类型仅用于通道下拉展示与渲染路由
+        this.templateForm.channelType = this.familyOfInstance(ch.channelType)
         if (ch.channelType === 'wechat') {
           const cfg = this.parseChannelConfig(ch)
           this.wechatTemplateId = cfg.templateId || ''
@@ -547,11 +619,14 @@ export default {
       return true
     },
     handleAdd() {
-      this.templateForm = { id: undefined, templateCode: '', templateName: '', channelType: 'wechat', channelId: undefined, content: '', enabled: 1 }
+      this.templateForm = { id: undefined, templateCode: '', templateName: '', channelType: '', channelId: undefined, content: '', enabled: 1 }
       this.wechatTemplateId = ''
       this.wechatUrl = ''
       this.showWechatJson = false
       this.varKeyword = ''
+      this.providerTemplateCode = ''
+      this.specVars = []
+      this.specLegacy = false
       this.resetWechatFields()
       this.resetPanelState()
       this.open = true
@@ -573,10 +648,18 @@ export default {
       this.showWechatJson = false
       this.varKeyword = ''
       this.resetPanelState()
+      this.providerTemplateCode = ''
+      this.specVars = []
+      this.specLegacy = false
+      if (row.channelType !== 'wechat') {
+        const spec = this.parseRenderSpecJson(row.renderSpecJson)
+        this.providerTemplateCode = spec.providerTemplateCode
+        this.specVars = spec.vars
+        this.specLegacy = spec.legacy
+      }
       if (row.templateCode) {
-        // 模板编码与场景编码同口径：编辑时自动带出场景并加载变量；仅作用于变量清单与预览，不写回模板编码
-        this.activeSceneCode = row.templateCode
-        this.loadVariables(row.templateCode)
+        // 编辑时按业务类型加载变量清单（仅作用于变量面板与预览，不写回编码）
+        this.loadBizVariables(row.templateCode)
       }
       if (row.channelType === 'wechat') {
         try {
@@ -601,12 +684,25 @@ export default {
         if (!this.validateWechatFields()) return
         this.templateForm.content = JSON.stringify(this.buildWechatContent())
       }
+      if (this.isSmsFamily) {
+        if (!this.validateSpecVars()) return
+        if (this.specLegacy && this.specVars.length === 0) {
+          this.$modal.msgError('该模板为旧 paramMap 契约，请先按供应商模板完成变量映射再保存')
+          return
+        }
+        if (this.templateForm.enabled === 1 && !(this.providerTemplateCode || '').trim()) {
+          this.$modal.msgError('已启用模板必须填写供应商模板号；请填写 SMS_xxx，或先关闭「启用」存为待配置草稿')
+          return
+        }
+        this.templateForm.renderSpecJson = this.buildRenderSpecJson()
+        this.templateForm.specVersion = 2
+      }
       this.$refs.templateForm.validate(valid => {
         if (!valid) return
         const unknown = this.unknownPlaceholders()
         if (unknown.length) {
           // 非强制阻断：提示后可选择继续保存，避免影响历史模板
-          this.$modal.confirm('正文包含未在当前场景变量清单中的占位符：' + unknown.join('、') + '。仍要保存吗？').then(() => {
+          this.$modal.confirm('正文包含未在当前业务类型变量清单中的占位符：' + unknown.join('、') + '。仍要保存吗？').then(() => {
             this.submitRequest()
           }).catch(() => {})
           return
@@ -624,7 +720,6 @@ export default {
       }).finally(() => { this.submitLoading = false })
     },
     resetPanelState() {
-      this.activeSceneCode = ''
       this.variableList = []
       this.varsLoading = false
       this.varsDegraded = false
@@ -633,17 +728,6 @@ export default {
       this.previewLocal = false
       this.previewResult = null
       this.showPayload = false
-    },
-    copyCode() {
-      const text = this.templateForm.templateCode || ''
-      if (!text) return
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => {
-          this.$modal.msgSuccess('编码已复制')
-        }).catch(() => this.$modal.msgSuccess(text))
-      } else {
-        this.$modal.msgSuccess(text)
-      }
     },
     insertVariable(varName) {
       const token = '{{' + varName + '}}'
@@ -694,7 +778,7 @@ export default {
       return texts
     },
     unknownPlaceholders() {
-      // 变量清单为空（未选场景或未加载）时不做校验，避免阻断历史模板保存
+      // 变量清单为空（未选业务类型或未加载）时不做校验，避免阻断历史模板保存
       if (!this.variableList.length) return []
       const known = new Set(this.variableList.map(v => v.varName))
       const unknown = []
@@ -716,7 +800,7 @@ export default {
       this.previewLoading = true
       const vars = buildSampleVars(this.variableList)
       const payload = {
-        sceneCode: this.activeSceneCode || undefined,
+        bizType: this.templateForm.templateCode || undefined,
         channelType: this.templateForm.channelType,
         channelId: this.templateForm.channelId,
         vars: vars
@@ -756,14 +840,18 @@ export default {
       const ch = this.channelInstanceList.find(c => c.id === row.channelId)
       return ch ? ch.channelName : ''
     },
+    // 渠道实例类型 → 中文名（绑定通道下拉、实例名展示）
     channelTypeName(t) {
-      const o = this.channelTypeOptions.find(x => x.value === t)
-      return o ? o.label : t
+      return { aliyun_sms: '阿里云短信', wechat: '微信公众号', pushplus: 'PushPlus 推送' }[t] || t
+    },
+    // 模板族类型 → 中文名（列表列、表单只读字段）；兼容历史实例类型值
+    familyText(t) {
+      return { sms: '短信', aliyun_sms: '短信', wechat: '微信公众号', pushplus: 'PushPlus 推送' }[t] || (t || '未选择')
     },
     channelDotClass(t) {
-      if (t === 'pushplus' || t === 'serverchan') return 'dot-push'
-      if (t === 'aliyun_sms' || t === 'tencent_sms' || t === 'sms') return 'dot-sms'
-      if (t === 'wechat' || t === 'wechat_work' || t === 'wechat_app') return 'dot-wx'
+      if (t === 'pushplus') return 'dot-push'
+      if (t === 'aliyun_sms' || t === 'sms') return 'dot-sms'
+      if (t === 'wechat') return 'dot-wx'
       return 'dot-web'
     },
     contentSummary(row) {
@@ -1001,7 +1089,20 @@ export default {
 .map-del:hover { color: #F56C6C; }
 .map-actions { margin-top: 10px; }
 .json-preview { margin-top: 10px; }
-.wechat-scene { margin-bottom: 0; }
+
+/* 短信物理模板契约 */
+.needs-tag { margin-left: 6px; }
+.spec-head,
+.spec-row {
+  display: grid;
+  grid-template-columns: 190px 1fr 90px 120px;
+  gap: 10px;
+  align-items: center;
+}
+.spec-head { font-size: 11.5px; color: #98A1B0; padding: 0 2px 8px; }
+.spec-row { padding: 7px 2px; border-top: 1px solid #F4F6FA; }
+.spec-ops { display: flex; align-items: center; gap: 2px; }
+.spec-ops .el-button { padding: 0 4px; }
 
 /* 底部操作栏 */
 .tpl-footer { display: flex; align-items: center; }

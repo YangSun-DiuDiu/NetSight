@@ -12,7 +12,7 @@ import com.netsight.framework.aspectj.Log;
 
 /**
  * 通知规则控制器（告警中心 - 通知规则/自动发送策略）
- * 管理员配置：事件类型 → 触发条件 → 接收人 → 绑定场景编码
+ * 管理员配置：事件类型固定 device_offline，经 templateId 绑定模板（模板再绑一个渠道实例，1:1:1），配置接收人策略与启用状态
  */
 @Slf4j
 @RestController

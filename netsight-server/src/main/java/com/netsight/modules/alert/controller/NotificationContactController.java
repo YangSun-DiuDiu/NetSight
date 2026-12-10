@@ -39,7 +39,7 @@ public class NotificationContactController {
     }
 
     /**
-     * 人员多选下拉（规则/手动发送接收人选择用）
+     * 人员多选下拉（规则接收人选择用）
      */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:contact:list')")
     @GetMapping("/options")

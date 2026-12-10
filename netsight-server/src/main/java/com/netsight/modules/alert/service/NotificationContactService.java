@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 
 /**
  * 通知联系人服务
- * CRUD（多租户隔离）+ 给规则/手动发送提供人员下拉 + 按通道解析投递地址
+ * CRUD（多租户隔离）+ 给规则提供人员下拉 + 按通道解析投递地址
  */
 @Slf4j
 @Service
@@ -59,7 +59,7 @@ public class NotificationContactService {
     }
 
     /**
-     * 下拉选项：本租户启用联系人（供规则/手动发送人员多选）
+     * 下拉选项：本租户启用联系人（供规则接收人多选）
      */
     public List<NotificationContact> options() {
         LambdaQueryWrapper<NotificationContact> wrapper = new LambdaQueryWrapper<NotificationContact>()

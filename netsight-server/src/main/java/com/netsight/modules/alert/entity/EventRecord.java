@@ -8,14 +8,14 @@ import lombok.EqualsAndHashCode;
 
 /**
  * 告警事件记录（事件中心核心表）
- * 统一接收 AlertManager webhook / 手动触发事件，按规则路由分发
+ * 事件由 AlertManager webhook 等入口写入，按规则路由分发
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("event_record")
 public class EventRecord extends BaseEntity {
 
-    /** 所属租户ID（webhook 由网关所属租户决定，手动触发为当前租户） */
+    /** 所属租户ID（webhook 由网关所属租户决定） */
     private Long tenantId;
 
     /** 事件类型编码：device_offline / device_line_abnormal / device_recovered / ... */

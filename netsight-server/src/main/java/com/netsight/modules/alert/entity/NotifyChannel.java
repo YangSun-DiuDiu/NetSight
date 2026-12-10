@@ -7,7 +7,7 @@ import lombok.EqualsAndHashCode;
 
 /**
  * 通知渠道实例（渠道管理页维护）
- * 一行 = 一个渠道实例；同一渠道类型可配多个实例（如多个钉钉机器人群）。
+ * 一行 = 一个渠道实例；同一渠道类型可配多个实例（如多个微信公众号或 PushPlus 推送实例）。
  * config_json 存该实例的通道参数（密钥类已 AES 加密），发送时由通道中心注入 SendRequest.channelConfig。
  */
 @Data
@@ -21,7 +21,7 @@ public class NotifyChannel extends BaseEntity {
     /** 渠道类型：aliyun_sms/wechat/pushplus（v6 三族） */
     private String channelType;
 
-    /** 实例名称（如"厂区钉钉告警群"） */
+    /** 实例名称（如"厂区微信告警公众号"） */
     private String channelName;
 
     /** 渠道参数 JSON（密钥类已加密） */

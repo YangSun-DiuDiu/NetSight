@@ -10,6 +10,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -21,6 +22,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +41,7 @@ class NotificationRuleServiceTest {
     @BeforeEach
     void setUp() {
         service = new NotificationRuleService(ruleMapper, templateMapper, new ObjectMapper());
+        loginAs(7L, false);
     }
 
     @AfterEach
@@ -197,6 +200,68 @@ class NotificationRuleServiceTest {
 
         assertEquals(7L, update.getTenantId());
         verify(ruleMapper).updateById(update);
+    }
+
+    @Test
+    void updateIgnoresRequestBodyTenantForBinding() {
+        loginAs(7L, false);
+        NotificationRule exist = new NotificationRule();
+        exist.setId(9L);
+        exist.setTenantId(7L);
+        exist.setEventType("device_offline");
+        exist.setTemplateId(9L);
+        when(ruleMapper.selectById(9L)).thenReturn(exist);
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "device_offline"));
+        lenient().when(templateMapper.selectByIdIgnoreTenant(9L, 999L))
+                .thenReturn(boundTemplate(9L, 999L, "device_offline"));
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationRule update = rule(9L);
+        update.setId(9L);
+        update.setTenantId(999L);
+        service.updateRule(update);
+
+        assertEquals(7L, update.getTenantId());
+        verify(templateMapper).selectByIdIgnoreTenant(9L, 7L);
+        verify(templateMapper, never()).selectByIdIgnoreTenant(9L, 999L);
+        verify(ruleMapper).updateById(update);
+    }
+
+    @Test
+    void addRuleForcesRequestBodyTenantToCurrentTenant() {
+        loginAs(7L, false);
+        NotificationRule rule = rule(9L);
+        rule.setTenantId(999L);
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "device_offline"));
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+
+        service.addRule(rule);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(ruleMapper).insert(captor.capture());
+        assertEquals(7L, captor.getValue().getTenantId());
+        verify(templateMapper).selectByIdIgnoreTenant(9L, 7L);
+        verify(templateMapper, never()).selectByIdIgnoreTenant(9L, 999L);
+    }
+
+    @Test
+    void addRuleAllowsSuperAdminExplicitTenant() {
+        loginAs(1L, true);
+        NotificationRule rule = rule(9L);
+        rule.setTenantId(34L);
+        when(templateMapper.selectByIdIgnoreTenant(9L, 34L))
+                .thenReturn(boundTemplate(9L, 34L, "device_offline"));
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+
+        service.addRule(rule);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(ruleMapper).insert(captor.capture());
+        assertEquals(34L, captor.getValue().getTenantId());
+        verify(templateMapper).selectByIdIgnoreTenant(9L, 34L);
+        verify(templateMapper, never()).selectByIdIgnoreTenant(9L, 7L);
     }
 
     private void loginAs(Long tenantId, boolean superAdmin) {

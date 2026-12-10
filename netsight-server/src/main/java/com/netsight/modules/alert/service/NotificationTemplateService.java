@@ -70,7 +70,11 @@ public class NotificationTemplateService {
         }
         validateBizTypeAndFamily(template.getTemplateCode(), template.getChannelType());
         validateWechatContent(template.getChannelType(), template.getContent());
-        if (template.getTenantId() == null) {
+        if (SecurityUtils.isSuperAdmin()) {
+            if (template.getTenantId() == null) {
+                template.setTenantId(SecurityUtils.getTenantId());
+            }
+        } else {
             template.setTenantId(SecurityUtils.getTenantId());
         }
         notifyChannelService.assertChannelUsable(template.getChannelId(), template.getTenantId());
@@ -103,8 +107,10 @@ public class NotificationTemplateService {
                 ? template.getTemplateCode() : exist.getTemplateCode();
         String effectiveChannelType = StringUtils.hasText(template.getChannelType())
                 ? template.getChannelType() : exist.getChannelType();
-        // 系统内置模板（login_code）：编码与渠道族锁定，防止改坏登录短信链路
-        if (BizTypeRegistry.isSystemBuiltin(effectiveCode)) {
+        // 系统内置模板（login_code）：旧行或生效编码命中即锁定编码与渠道族，防止改名绕过
+        boolean builtin = BizTypeRegistry.isSystemBuiltin(exist.getTemplateCode())
+                || BizTypeRegistry.isSystemBuiltin(effectiveCode);
+        if (builtin) {
             if (!exist.getTemplateCode().equals(effectiveCode)) {
                 throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "系统内置模板编码不可修改");
             }

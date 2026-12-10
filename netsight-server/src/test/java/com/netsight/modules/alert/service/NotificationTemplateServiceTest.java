@@ -2,7 +2,6 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.LoginUser;
-import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
@@ -10,6 +9,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -49,6 +49,7 @@ class NotificationTemplateServiceTest {
     void setUp() {
         service = new NotificationTemplateService(
                 templateMapper, JsonMapper.builder().build(), notifyChannelService, ruleMapper);
+        loginAs(7L, false);
     }
 
     @AfterEach
@@ -249,6 +250,30 @@ class NotificationTemplateServiceTest {
     }
 
     @Test
+    void updateRejectsChangingBuiltinTemplateCode() {
+        loginAs(1L, false);
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(1L);
+        exist.setTenantId(1L);
+        exist.setTemplateCode("login_code");
+        exist.setChannelType("sms");
+        exist.setChannelId(3L);
+        when(templateMapper.selectById(1L)).thenReturn(exist);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(1L);
+        update.setTemplateCode("device_offline");
+        update.setChannelType("sms");
+        update.setChannelId(3L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.updateTemplate(update));
+
+        assertEquals("系统内置模板编码不可修改", exception.getMessage());
+        verify(templateMapper, never()).updateById(any(NotificationTemplate.class));
+    }
+
+    @Test
     void deleteRejectsBuiltinLoginCodeTemplate() {
         loginAs(1L, false);
         NotificationTemplate exist = new NotificationTemplate();
@@ -320,6 +345,37 @@ class NotificationTemplateServiceTest {
 
         assertEquals("系统内置模板渠道类型不可修改", exception.getMessage());
         verify(templateMapper, never()).updateById(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void addTemplateForcesRequestBodyTenantToCurrentTenant() {
+        loginAs(7L, false);
+        NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
+        template.setTenantId(999L);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        service.addTemplate(template);
+
+        ArgumentCaptor<NotificationTemplate> captor = ArgumentCaptor.forClass(NotificationTemplate.class);
+        verify(templateMapper).insert(captor.capture());
+        assertEquals(7L, captor.getValue().getTenantId());
+        verify(notifyChannelService).assertChannelUsable(7L, 7L);
+        verify(notifyChannelService, never()).assertChannelUsable(7L, 999L);
+    }
+
+    @Test
+    void addTemplateAllowsSuperAdminExplicitTenant() {
+        loginAs(1L, true);
+        NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
+        template.setTenantId(34L);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        service.addTemplate(template);
+
+        ArgumentCaptor<NotificationTemplate> captor = ArgumentCaptor.forClass(NotificationTemplate.class);
+        verify(templateMapper).insert(captor.capture());
+        assertEquals(34L, captor.getValue().getTenantId());
+        verify(notifyChannelService).assertChannelUsable(7L, 34L);
     }
 
     private void loginAs(Long tenantId, boolean superAdmin) {

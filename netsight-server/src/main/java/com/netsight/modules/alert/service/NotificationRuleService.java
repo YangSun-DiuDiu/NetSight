@@ -58,7 +58,11 @@ public class NotificationRuleService {
      * 新增规则（默认归当前租户）
      */
     public void addRule(NotificationRule rule) {
-        if (rule.getTenantId() == null) {
+        if (SecurityUtils.isSuperAdmin()) {
+            if (rule.getTenantId() == null) {
+                rule.setTenantId(SecurityUtils.getTenantId());
+            }
+        } else {
             rule.setTenantId(SecurityUtils.getTenantId());
         }
         validateEventType(rule.getEventType());
@@ -80,9 +84,8 @@ public class NotificationRuleService {
         }
         checkTenantPermission(exist.getTenantId());
         validateEventType(rule.getEventType());
-        Long effectiveTenant = rule.getTenantId() != null ? rule.getTenantId() : exist.getTenantId();
-        validateTemplateBinding(effectiveTenant, rule.getTemplateId());
-        validateDuplicateEnabled(effectiveTenant, rule.getEventType(), rule.getId());
+        validateTemplateBinding(exist.getTenantId(), rule.getTemplateId());
+        validateDuplicateEnabled(exist.getTenantId(), rule.getEventType(), rule.getId());
         // 【加固】强制租户一致：updateById 时即使请求体带 tenantId 也不允许改归属
         rule.setTenantId(exist.getTenantId());
         ruleMapper.updateById(rule);

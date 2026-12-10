@@ -121,9 +121,8 @@
           <el-switch v-model="scope.row.enabled" :active-value="1" :inactive-value="0" @change="handleStatusChange(scope.row)" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" align="center" width="160" class-name="small-padding fixed-width">
+      <el-table-column label="操作" align="center" width="120" class-name="small-padding fixed-width">
         <template slot-scope="scope">
-          <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" class="op-test" @click="handleTest(scope.row)">测试</el-button>
           <el-button v-hasPermi="['alert:channel:edit']" type="text" size="mini" class="op-edit" @click="handleUpdate(scope.row)">修改</el-button>
           <el-button v-hasPermi="['alert:channel:remove']" type="text" size="mini" class="op-del" @click="handleDelete(scope.row)">删除</el-button>
         </template>
@@ -222,55 +221,11 @@
         </div>
       </div>
     </el-dialog>
-
-    <!-- 测试渠道连通性弹窗：显式填写本次测试目标，仅本次生效、不落库 -->
-    <el-dialog title="测试渠道连通性" :visible.sync="testOpen" width="520px" append-to-body :close-on-click-modal="false" custom-class="ch-dialog test-dialog" @closed="onTestClosed">
-      <div class="test-head">
-        <span class="channel-cell">
-          <i class="channel-dot" :class="channelDotClass(testRow.channelType)"></i>
-          <span class="ch-type">{{ channelTypeName(testRow.channelType) }}</span>
-          <span class="ch-inst">· {{ testRow.channelName }}</span>
-        </span>
-        <el-tag size="mini" :type="testRow.enabled === 1 ? 'success' : 'info'">{{ testRow.enabled === 1 ? '已启用' : '已停用' }}</el-tag>
-      </div>
-
-      <div class="ch-section test-section">
-        <div class="section-head">
-          <div class="section-title">测试目标</div>
-          <div class="section-hint">{{ testField ? '仅本次生效，不保存' : '无需填写' }}</div>
-        </div>
-        <el-form v-if="testField" label-position="top" class="test-form" @submit.native.prevent>
-          <el-form-item :label="testField.label">
-            <el-input v-model="testTarget" :placeholder="testField.placeholder" clearable @keyup.enter.native="submitTest" />
-            <div class="field-tip">{{ testField.tip }}</div>
-          </el-form-item>
-        </el-form>
-        <div v-else class="param-empty">{{ testNoTargetText }}</div>
-      </div>
-
-      <div v-if="testResult" class="test-result" :class="testResult.success ? 'tr-ok' : 'tr-fail'">
-        <div class="tr-title">
-          <i :class="testResult.success ? 'el-icon-circle-check' : 'el-icon-circle-close'" />
-          <span>{{ testResult.success ? '发送成功' : '发送失败' }}</span>
-          <span v-if="testResult.costTime != null" class="tr-cost">{{ testResult.costTime }}ms</span>
-        </div>
-        <div v-if="testResult.maskedTarget" class="tr-line">目标：{{ testResult.maskedTarget }}</div>
-        <div v-if="testResult.thirdPartyMsgId" class="tr-line">回执：{{ testResult.thirdPartyMsgId }}</div>
-        <div v-if="!testResult.success && testResult.errorMsg" class="tr-line tr-msg">{{ testResult.errorMsg }}</div>
-      </div>
-
-      <div slot="footer" class="dialog-footer ch-footer">
-        <div class="footer-right">
-          <el-button @click="testOpen = false">取 消</el-button>
-          <el-button type="primary" :loading="testLoading" :disabled="!!testField && !testTarget" @click="submitTest">发送测试</el-button>
-        </div>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
 <script>
-import { listChannel, channelOptions, getChannel, addChannel, updateChannel, delChannel, getChannelMeta, changeChannelStatus, testChannel } from '@/api/alert/channel'
+import { listChannel, channelOptions, getChannel, addChannel, updateChannel, delChannel, getChannelMeta, changeChannelStatus } from '@/api/alert/channel'
 import tenantColumn from '@/mixins/tenantColumn'
 
 export default {
@@ -287,23 +242,13 @@ export default {
       stats: { healthy: 0, down: 0, unknown: 0, disabled: 0 },
       // 渠道类型分组（与 CHANNEL_META 类型一一对应）
       typeGroups: [
-        { label: '短信通知', types: ['aliyun_sms', 'tencent_sms'] },
-        { label: '微信', types: ['wechat', 'wechat_app', 'wechat_work'] },
-        { label: '群机器人 / 推送', types: ['dingtalk', 'feishu', 'serverchan', 'pushplus'] },
-        { label: '邮件', types: ['email'] },
-        { label: '通用 Webhook', types: ['webhook'] }
+        { label: '短信通知', types: ['aliyun_sms'] },
+        { label: '微信', types: ['wechat'] },
+        { label: '推送', types: ['pushplus'] }
       ],
       queryParams: { pageNum: 1, pageSize: 10, channelType: undefined, channelName: undefined, tenantId: undefined },
       open: false,
       showConfigJson: false,
-      // 测试弹窗状态（target 仅前端内存保存，便于同一会话重复测试；不写库、不进 localStorage）
-      testOpen: false,
-      testLoading: false,
-      testRow: {},
-      testTarget: '',
-      testResult: null,
-      testTargets: {},
-      lastTestAt: {},
       form: { id: undefined, channelType: undefined, channelName: undefined, enabled: 1, remark: undefined },
       formConfig: {},
       rules: {
@@ -326,52 +271,6 @@ export default {
       } catch (e) {
         return '{}'
       }
-    },
-    /* 测试弹窗的目标输入项：按渠道类型动态切换；null 表示该类型无需目标 */
-    testField() {
-      const t = this.testRow.channelType
-      if (t === 'aliyun_sms' || t === 'tencent_sms') {
-        return {
-          label: '接收手机号',
-          placeholder: '如：13800138000，多个用逗号分隔（最多 3 个）',
-          tip: '将真实发送 1 条测试短信，按条计费；仅本次生效'
-        }
-      }
-      if (t === 'wechat') {
-        return {
-          label: '微信 openid',
-          placeholder: '请输入接收测试消息的 openid',
-          tip: '用户需已关注该服务号，且 openid 属于本实例的 appId'
-        }
-      }
-      if (t === 'wechat_app') {
-        return {
-          label: '企业微信成员账号（UserID）',
-          placeholder: '请输入成员账号，多个用逗号分隔',
-          tip: '是企业微信通讯录中的 UserID，不是微信 openid'
-        }
-      }
-      if (t === 'email') {
-        return {
-          label: '接收邮箱',
-          placeholder: '如：ops@example.com，多个用逗号分隔（最多 3 个）',
-          tip: '测试邮件直接发送到该邮箱；仅本次生效'
-        }
-      }
-      if (t === 'pushplus') {
-        return {
-          label: 'PushPlus 测试 Token',
-          placeholder: '请输入接收测试消息的 PushPlus Token',
-          tip: '仅覆盖本次发送，不保存、不回写渠道实例配置'
-        }
-      }
-      return null
-    },
-    testNoTargetText() {
-      const t = this.testRow.channelType
-      if (t === 'serverchan') return '该类型使用渠道配置的 SendKey 发送，无需填写接收人'
-      if (t === 'webhook') return '该类型发往渠道配置的 Webhook 地址，无需填写接收人'
-      return '该类型发往渠道配置的群机器人地址，无需填写接收人'
     }
   },
   created() {
@@ -415,7 +314,7 @@ export default {
     },
     /* 与消息模板页统一的通道色点：短信蓝 / 推送橙 / 微信绿 / 其他灰 */
     channelDotClass(t) {
-      if (t === 'aliyun_sms' || t === 'tencent_sms' || t === 'sms') return 'dot-sms'
+      if (t === 'aliyun_sms' || t === 'sms') return 'dot-sms'
       if (t === 'pushplus') return 'dot-push'
       if (t === 'wechat') return 'dot-wx'
       return 'dot-web'
@@ -490,7 +389,7 @@ export default {
     },
     /* 短信渠道遗留的模板号/变量名键不再进入表单与提交报文；微信 templateId 保留不动 */
     stripLegacySmsKeys(channelType, cfg) {
-      if (channelType !== 'aliyun_sms' && channelType !== 'tencent_sms') return { ...(cfg || {}) }
+      if (channelType !== 'aliyun_sms') return { ...(cfg || {}) }
       const out = { ...(cfg || {}) }
       ;['templateCode', 'templateId', 'templateVarNames'].forEach(k => delete out[k])
       return out
@@ -523,47 +422,6 @@ export default {
         // 回滚开关态
         row.enabled = row.enabled === 1 ? 0 : 1
       })
-    },
-    /* 打开测试弹窗：先选目标再发送，避免依赖渠道配置里的默认接收人 */
-    handleTest(row) {
-      this.testRow = row
-      this.testResult = null
-      // PushPlus 的 token 属凭据，不记忆回显；其余目标在当前会话内保留，便于重复测试
-      this.testTarget = row.channelType === 'pushplus' ? '' : (this.testTargets[row.id] || '')
-      this.testOpen = true
-    },
-    submitTest() {
-      const row = this.testRow
-      const target = (this.testTarget || '').trim()
-      if (this.testField && !target) {
-        this.$message.warning('请填写' + this.testField.label)
-        return
-      }
-      // 同一渠道 10 秒冷却，防止连点导致短信重复计费
-      const now = Date.now()
-      const last = this.lastTestAt[row.id] || 0
-      if (now - last < 10000) {
-        this.$message.warning('操作过于频繁，请 ' + Math.ceil((10000 - (now - last)) / 1000) + ' 秒后再试')
-        return
-      }
-      if (row.channelType !== 'pushplus' && target) {
-        this.$set(this.testTargets, row.id, target)
-      }
-      this.lastTestAt[row.id] = now
-      this.testLoading = true
-      this.testResult = null
-      testChannel(row.id, target).then(data => {
-        this.testResult = data || { success: false, errorMsg: '接口返回为空' }
-        if (this.testResult.success) {
-          this.$message.success('测试成功')
-          this.getList()
-        }
-      }).catch(() => {
-        this.testResult = { success: false, errorMsg: '测试请求失败，请检查网络或后端服务' }
-      }).finally(() => { this.testLoading = false })
-    },
-    onTestClosed() {
-      this.testResult = null
     },
     handleDelete(row) {
       this.$confirm('确认删除渠道「' + row.channelName + '」？', '提示', { type: 'warning' }).then(() => {
@@ -679,7 +537,6 @@ export default {
   color: #6B7280;
 }
 .op-edit { color: #205CF5; }
-.op-test { color: #10B981; }
 .op-del { color: #F56C6C; }
 
 /* ---------- 弹窗分区 ---------- */
@@ -756,37 +613,6 @@ export default {
   white-space: pre;
   margin: 0 0 6px;
 }
-
-/* ---------- 测试弹窗 ---------- */
-.test-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 14px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid #EDF0F5;
-}
-.test-section { margin-bottom: 0; }
-.test-form { margin-bottom: -18px; }
-.test-result {
-  margin-top: 14px;
-  border-radius: 8px;
-  padding: 12px 14px;
-  font-size: 12.5px;
-  line-height: 1.6;
-}
-.tr-ok { background: #E8F8F2; border: 1px solid #C9EEDF; color: #0F766E; }
-.tr-fail { background: #FEF2F2; border: 1px solid #FBD5D5; color: #B91C1C; }
-.tr-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.tr-cost { margin-left: auto; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 400; opacity: .8; }
-.tr-line { margin-top: 4px; font-size: 12px; word-break: break-all; }
-.tr-msg { font-family: Consolas, "SFMono-Regular", monospace; font-size: 11.5px; }
 
 /* ---------- 底部操作栏 ---------- */
 .ch-footer { display: flex; align-items: center; }

@@ -28,10 +28,10 @@ import java.util.Map;
 
 /**
  * 消息派发核心：把 {@link MessageContext} → 模板解析 → 渲染 → 既有发送器 → 发送日志快照串成一条可复用链路。
- * <p>1:1:1 收口后一个场景对应一条模板行、一个渠道实例；本服务是规则触发与手动通知的唯一派发入口。
+ * <p>1:1:1 收口后一个业务类型对应一条模板行、一个渠道实例；本服务是规则触发与业务动作触发的唯一派发入口。
  * <ul>
  *     <li>模板缺失 / 待运营配置 / 渲染异常 / 通道未注册 四类失败均落失败日志，且不调用发送器；</li>
- *     <li>成功路径日志保留 sceneCode、payloadJson（渲染产物快照）、contextJson（变量上下文快照）；</li>
+ *     <li>成功路径日志保留 bizType、payloadJson（渲染产物快照）、contextJson（变量上下文快照）；</li>
  *     <li>逐人发送通道（recipientResults 非空）不在通道层整批重试；可重试失败按配置间隔重试。</li>
  * </ul>
  */
@@ -54,79 +54,42 @@ public class MessageDispatchService {
     private String retryIntervals;
 
     /**
-     * 按通道实例 ID 派发：解析通道实例后派发首个有效实例。
-     * <p>1:1:1 收口后手动通知由操作员单选一个渠道实例；保留列表入参签名兼容，内部不再做多实例循环与去重。
-     *
-     * @param ctx       统一消息上下文
-     * @param contacts  通知联系人（不同通道按各自字段解析投递地址）
-     * @param channelIds 渠道实例 ID 列表
-     * @return 首个渠道实例对应的发送日志
-     */
-    public List<NotificationLog> dispatch(MessageContext ctx, List<NotificationContact> contacts,
-                                          List<Long> channelIds) {
-        List<NotificationLog> logs = new ArrayList<>();
-        if (ctx == null) {
-            return logs;
-        }
-        List<NotificationContact> safeContacts = contacts == null ? List.of() : contacts;
-        List<Map<String, Object>> channels = notifyChannelService.resolveChannels(channelIds, ctx.getTenantId());
-        if (channels == null || channels.isEmpty()) {
-            return logs;
-        }
-        Map<String, Object> ch = channels.get(0);
-        String channelType = String.valueOf(ch.get("channelType"));
-        Long channelId = channelIdOf(ch);
-        logs.add(dispatchOneChannel(ctx, safeContacts, ch, channelType, channelId));
-        return logs;
-    }
-
-    /**
-     * 便捷单实例重载：单个联系人 + 单个通道实例；内部复用与 {@link #dispatch} 相同的单通道私有方法。
-     *
-     * @param ctx       统一消息上下文
-     * @param contact   通知联系人（为空按空列表处理）
-     * @param channelId 渠道实例 ID
-     * @return 发送日志
-     */
-    public NotificationLog dispatchOne(MessageContext ctx, NotificationContact contact, Long channelId) {
-        List<NotificationContact> contacts = contact == null ? List.of() : List.of(contact);
-        List<Map<String, Object>> channels =
-                notifyChannelService.resolveChannels(List.of(channelId), ctx.getTenantId());
-        if (channels == null || channels.isEmpty()) {
-            NotificationLog fail = baseLog(ctx, null, channelId);
-            fail.setSuccess(0);
-            fail.setErrorMsg("通道实例不存在或已禁用: " + channelId);
-            fail.setContextJson(toJson(ctx.getVars()));
-            logMapper.insert(fail);
-            return fail;
-        }
-        Map<String, Object> ch = channels.get(0);
-        String channelType = String.valueOf(ch.get("channelType"));
-        Long resolvedChannelId = channelIdOf(ch);
-        return dispatchOneChannel(ctx, contacts, ch, channelType, resolvedChannelId);
-    }
-
-    /**
-     * 按场景派发：取该租户该场景绑定渠道实例的唯一启用模板行，复用既有单通道链路。
-     * <p>模板行由场景编码（template_code）解析，通道实例从模板行的 channel_id 解析；
+     * 按业务类型派发：取该租户该业务绑定渠道实例的唯一启用模板行，单次发送。
+     * 模板行由业务编码（template_code）解析，通道实例从模板行 channel_id 解析；
      * 模板族类型与实例类型不一致时落失败日志，不猜路由。
-     *
-     * @param ctx      统一消息上下文
-     * @param contacts 通知联系人（不同通道按各自字段解析投递地址）
-     * @return 发送日志；无可用模板行时返回 1 条 success=0 失败日志
      */
-    public List<NotificationLog> dispatchByScene(MessageContext ctx, List<NotificationContact> contacts) {
+    public List<NotificationLog> dispatchByBizType(MessageContext ctx, List<NotificationContact> contacts) {
         if (ctx == null) {
             return new ArrayList<>();
         }
         List<NotificationContact> safeContacts = contacts == null ? List.of() : contacts;
         List<NotificationLog> logs = new ArrayList<>();
         NotificationTemplate tpl =
-                templateMapper.selectSceneTemplate(ctx.getTenantId(), ctx.getScene());
+                templateMapper.selectBoundTemplate(ctx.getTenantId(), ctx.getBizType());
         if (tpl == null || tpl.getChannelId() == null) {
             logs.add(missingTemplateLog(ctx));
             return logs;
         }
+        logs.addAll(dispatchWithTemplate(ctx, tpl, safeContacts));
+        return logs;
+    }
+
+    /**
+     * 按调用方已确定的模板行派发（事件中心按规则 templateId 加载后走此入口）。
+     * 校验模板绑定实例 → 解析通道 → 族一致性 → 基线合并 → 单通道发送写日志，全程只发一次。
+     */
+    public List<NotificationLog> dispatchWithTemplate(MessageContext ctx, NotificationTemplate tpl,
+                                                     List<NotificationContact> contacts) {
+        List<NotificationLog> logs = new ArrayList<>();
+        if (ctx == null) {
+            // 无上下文无法落日志（baseLog 依赖 ctx 租户），直接返回空列表，避免 NPE
+            return logs;
+        }
+        if (tpl == null || tpl.getChannelId() == null) {
+            logs.add(missingTemplateLog(ctx));
+            return logs;
+        }
+        List<NotificationContact> safeContacts = contacts == null ? List.of() : contacts;
         Long channelId = tpl.getChannelId();
         String family = tpl.getChannelType();
         Map<String, Object> ch = resolveBoundChannel(ctx, family, channelId, logs);
@@ -139,14 +102,18 @@ public class MessageDispatchService {
                     "模板通道类型[" + family + "]与通道实例类型[" + instanceType + "]不一致，拒绝派发"));
             return logs;
         }
-        // 模板行直接透传：仅基线兜底合并，不再按实例类型二次查询（兼容 sms/aliyun_sms 混存）
         NotificationTemplate merged = templateResolver.mergeWithBaseline(tpl);
         logs.add(dispatchOneChannelWithTemplate(ctx, safeContacts, ch, instanceType, channelId, null, merged));
         return logs;
     }
 
+    /** 规则绑定模板缺失/失效等场景：落一条失败日志，不调用发送器。 */
+    public NotificationLog recordFailure(MessageContext ctx, String errorMsg) {
+        return failLog(ctx, null, null, errorMsg);
+    }
+
     /**
-     * 直接派发（供登录验证码等场景）：模板解析与 {@link #dispatchByScene} 相同，
+     * 直接派发（供登录验证码等场景）：模板解析与 {@link #dispatchByBizType} 相同，
      * 接收人由入参显式给出，不查联系人、不做跨通道地址解析。
      *
      * @param ctx       统一消息上下文
@@ -160,7 +127,7 @@ public class MessageDispatchService {
         List<String> safeReceivers = receivers == null ? List.of() : receivers;
         List<NotificationLog> logs = new ArrayList<>();
         NotificationTemplate tpl =
-                templateMapper.selectSceneTemplate(ctx.getTenantId(), ctx.getScene());
+                templateMapper.selectBoundTemplate(ctx.getTenantId(), ctx.getBizType());
         if (tpl == null || tpl.getChannelId() == null) {
             logs.add(missingTemplateLog(ctx));
             return logs;
@@ -183,29 +150,8 @@ public class MessageDispatchService {
     }
 
     /**
-     * 单通道编排链路：解析模板 → 渲染 → 取发送器 → 组装请求 → 发送重试 → 写日志快照。
-     */
-    private NotificationLog dispatchOneChannel(MessageContext ctx, List<NotificationContact> contacts,
-                                               Map<String, Object> ch, String channelType, Long channelId) {
-        return dispatchOneChannel(ctx, contacts, ch, channelType, channelId, null);
-    }
-
-    /**
-     * 单通道编排链路（接收人可覆盖）。
-     *
-     * @param receiverOverride 显式接收人列表；为 null 时维持现有 contactService 按通道解析行为
-     */
-    private NotificationLog dispatchOneChannel(MessageContext ctx, List<NotificationContact> contacts,
-                                               Map<String, Object> ch, String channelType, Long channelId,
-                                               List<String> receiverOverride) {
-        NotificationTemplate template = templateResolver.resolve(
-                ctx.getTenantId(), ctx.getScene(), channelType, channelId);
-        return dispatchOneChannelWithTemplate(ctx, contacts, ch, channelType, channelId, receiverOverride, template);
-    }
-
-    /**
      * 单通道编排链路（模板行已由调用方解析好并透传）。
-     * <p>场景/直派链路不再按实例类型二次查询模板，避免族类型（sms）与实例类型（aliyun_sms）
+     * <p>业务/直派链路不再按实例类型二次查询模板，避免族类型（sms）与实例类型（aliyun_sms）
      * 混存时误落「缺模板」；模板行仅经基线行做字段兜底合并。
      */
     private NotificationLog dispatchOneChannelWithTemplate(MessageContext ctx, List<NotificationContact> contacts,
@@ -220,7 +166,7 @@ public class MessageDispatchService {
         if (template == null) {
             NotificationLog fail = baseLog(ctx, channelType, channelId);
             fail.setSuccess(0);
-            fail.setErrorMsg("缺模板: " + ctx.getScene() + "/" + channelType);
+            fail.setErrorMsg("缺模板: " + ctx.getBizType() + "/" + channelType);
             fail.setContextJson(toJson(ctx.getVars()));
             logMapper.insert(fail);
             return fail;
@@ -229,7 +175,7 @@ public class MessageDispatchService {
         if (template.getNeedsConfig() != null && template.getNeedsConfig() == 1) {
             NotificationLog fail = baseLog(ctx, channelType, channelId);
             fail.setSuccess(0);
-            fail.setErrorMsg("模板待运营配置: " + ctx.getScene());
+            fail.setErrorMsg("模板待运营配置: " + ctx.getBizType());
             fail.setContextJson(toJson(ctx.getVars()));
             logMapper.insert(fail);
             return fail;
@@ -350,7 +296,7 @@ public class MessageDispatchService {
     private NotificationLog baseLog(MessageContext ctx, String channelType, Long channelId) {
         NotificationLog logEntry = new NotificationLog();
         logEntry.setTenantId(ctx.getTenantId());
-        logEntry.setSceneCode(ctx.getScene());
+        logEntry.setBizType(ctx.getBizType());
         logEntry.setChannelType(channelType);
         logEntry.setChannelId(channelId);
         logEntry.setBizId(ctx.getBizId());
@@ -385,11 +331,11 @@ public class MessageDispatchService {
         return familyOfTemplate != null && familyOfTemplate.equals(familyOfInstance);
     }
 
-    /** 缺模板失败日志：场景/通道未绑定，不调用任何 Sender。 */
+    /** 缺模板失败日志：业务类型/通道未绑定，不调用任何 Sender。 */
     private NotificationLog missingTemplateLog(MessageContext ctx) {
         NotificationLog fail = baseLog(ctx, null, null);
         fail.setSuccess(0);
-        fail.setErrorMsg("缺模板: " + ctx.getScene() + "/通道未绑定");
+        fail.setErrorMsg("缺模板: " + ctx.getBizType() + "/通道未绑定");
         fail.setContextJson(toJson(ctx.getVars()));
         logMapper.insert(fail);
         return fail;
@@ -432,13 +378,6 @@ public class MessageDispatchService {
         }
         Object appId = config.get("appId");
         return appId == null ? null : String.valueOf(appId);
-    }
-
-    private Long channelIdOf(Map<String, Object> ch) {
-        if (ch == null || ch.get("channelId") == null) {
-            return null;
-        }
-        return ((Number) ch.get("channelId")).longValue();
     }
 
     /** JSON 序列化；异常按语义容错：字典/对象回退 "{}"，列表/其他回退 "[]"。 */

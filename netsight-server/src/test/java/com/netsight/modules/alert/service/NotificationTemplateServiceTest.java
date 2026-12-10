@@ -561,6 +561,58 @@ class NotificationTemplateServiceTest {
         assertEquals(0, captor.getValue().getEnabled());
     }
 
+    // ---------- T6c：模板号补齐后 needs_config 必须归零 ----------
+
+    @Test
+    void updateFilledCodeClearsNeedsConfigOne() {
+        // exist 启用行仍带旧 needs=1，update 补齐模板号后必须清零，否则派发被永久拦截
+        NotificationTemplate exist = smsTemplate(1, 2,
+                "{\"vars\":[]}");
+        exist.setId(43L);
+        exist.setNeedsConfig(1);
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(43L);
+        update.setChannelId(7L);
+        update.setTemplateCode("device_offline");
+        update.setChannelType("sms");
+        update.setEnabled(1);
+        update.setRenderSpecJson("{\"providerTemplateCode\":\"SMS_X\",\"vars\":[]}");
+
+        service.updateTemplate(update);
+
+        ArgumentCaptor<NotificationTemplate> captor = ArgumentCaptor.forClass(NotificationTemplate.class);
+        verify(templateMapper).updateById(captor.capture());
+        assertEquals(0, captor.getValue().getNeedsConfig());
+    }
+
+    @Test
+    void draftWithCodeStillClearsNeedsConfig() {
+        // 草稿补齐模板号同样必须清零：草稿转正后不应再显示「待配置」
+        NotificationTemplate exist = smsTemplate(0, 2, "{\"vars\":[]}");
+        exist.setId(43L);
+        exist.setNeedsConfig(1);
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(templateMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(43L);
+        update.setChannelId(7L);
+        update.setTemplateCode("device_offline");
+        update.setChannelType("sms");
+        update.setEnabled(0);
+        update.setRenderSpecJson("{\"providerTemplateCode\":\"SMS_Y\",\"vars\":[]}");
+
+        service.updateTemplate(update);
+
+        ArgumentCaptor<NotificationTemplate> captor = ArgumentCaptor.forClass(NotificationTemplate.class);
+        verify(templateMapper).updateById(captor.capture());
+        assertEquals(0, captor.getValue().getNeedsConfig());
+        assertEquals(0, captor.getValue().getEnabled());
+    }
+
     @Test
     void enabledRowWithMalformedJsonReportsTemplateCodeMissingPriority() {
         // M3 锁定：启用行 + 坏 JSON + 空模板号 → 模板号检查优先于 JSON 语法解析，报模板号未配置（fail-closed）

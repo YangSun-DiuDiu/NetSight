@@ -73,9 +73,7 @@ public class MessageTemplateResolver {
         merged.setSpecVersion(firstInt(
                 override == null ? null : override.getSpecVersion(),
                 baseline == null ? null : baseline.getSpecVersion(), 1));
-        int overrideNeeds = override != null && override.getNeedsConfig() != null ? override.getNeedsConfig() : 0;
-        int baselineNeeds = baseline != null && baseline.getNeedsConfig() != null ? baseline.getNeedsConfig() : 0;
-        merged.setNeedsConfig(Math.max(overrideNeeds, baselineNeeds));
+        merged.setNeedsConfig(needsConfigOf(merged.getChannelType(), merged.getRenderSpecJson()));
         merged.setEnabled(1);
         return merged;
     }
@@ -86,6 +84,18 @@ public class MessageTemplateResolver {
 
     private static Integer firstInt(Integer override, Integer baseline, int fallback) {
         return override != null ? override : (baseline != null ? baseline : fallback);
+    }
+
+    /**
+     * needs_config 由合并后的最终契约判定：仅 sms 族存在“供应商模板号”概念——最终 spec 无号=1、有号=0；
+     * 非 sms 族恒 0。不再对两行标志位取“或”，避免基线期的暂缺标记压死已填自有模板号的租户覆盖行。
+     */
+    private static int needsConfigOf(String channelType, String renderSpecJson) {
+        if (!"sms".equals(MessageRendererRegistry.familyOf(channelType))) {
+            return 0;
+        }
+        JSONObject spec = SpecText.parseObject(renderSpecJson);
+        return StrUtil.isNotBlank(spec.getStr("providerTemplateCode")) ? 0 : 1;
     }
 
     /**

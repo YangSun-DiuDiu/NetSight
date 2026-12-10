@@ -31,11 +31,11 @@ class MessageTemplateResolverTest {
         resolver = new MessageTemplateResolver(mapper);
     }
 
-    private NotificationTemplate row(Long tenantId, String content, String spec, Integer needsConfig) {
+    private NotificationTemplate row(Long tenantId, String channelType, String content, String spec, Integer needsConfig) {
         NotificationTemplate t = new NotificationTemplate();
         t.setTenantId(tenantId);
         t.setTemplateCode("device_offline");
-        t.setChannelType("wechat");
+        t.setChannelType(channelType);
         t.setContent(content);
         t.setRenderSpecJson(spec);
         t.setNeedsConfig(needsConfig);
@@ -44,8 +44,8 @@ class MessageTemplateResolverTest {
 
     @Test
     void overrideKeepsProviderIdAndBaselineFillsFieldsLayout() {
-        NotificationTemplate override = row(1L, "", "{\"templateId\":\"TPL_WX_1\"}", 0);
-        NotificationTemplate baseline = row(0L, "基线正文", "{\"fields\":[{\"key\":\"thing2\",\"value\":\"{{device_name}}\"}]}", 0);
+        NotificationTemplate override = row(1L, "wechat", "", "{\"templateId\":\"TPL_WX_1\"}", 0);
+        NotificationTemplate baseline = row(0L, "wechat", "基线正文", "{\"fields\":[{\"key\":\"thing2\",\"value\":\"{{device_name}}\"}]}", 0);
         when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("wechat"), eq(7L))).thenReturn(override);
         when(mapper.selectBaseline("device_offline", "wechat")).thenReturn(baseline);
 
@@ -60,7 +60,7 @@ class MessageTemplateResolverTest {
 
     @Test
     void fallsBackToBaselineWhenOverrideMissing() {
-        NotificationTemplate baseline = row(0L, "基线正文", "{}", 0);
+        NotificationTemplate baseline = row(0L, "wechat", "基线正文", "{}", 0);
         when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("wechat"), eq(7L))).thenReturn(null);
         when(mapper.selectBaseline("device_offline", "wechat")).thenReturn(baseline);
 
@@ -78,30 +78,72 @@ class MessageTemplateResolverTest {
         assertNull(resolver.resolve(1L, "x", "sms", 9L));
     }
 
+    // ---------- T6c：needs_config 由合并后最终契约判定（不再取或） ----------
+
     @Test
-    void needsConfigFlagFromOverrideIsPreserved() {
-        NotificationTemplate override = row(1L, "覆盖正文", "{}", 1);
-        NotificationTemplate baseline = row(0L, "基线正文", "{}", 0);
+    void overrideOwnCodeClearsBaselineNeedsConfig() {
+        // 基线按设计长期无号 needs=1；租户覆盖行填了自有模板号 → 合并后必须为 0，否则覆盖行永远发不出去
+        NotificationTemplate baseline = row(0L, "sms", "基线正文", "{\"vars\":[]}", 1);
+        NotificationTemplate override = row(1L, "sms", "覆盖正文",
+                "{\"providerTemplateCode\":\"SMS_OVER\"}", 0);
         when(mapper.selectOverrideByChannelId(eq(1L), eq("order_dispatch"), eq("sms"), eq(4L))).thenReturn(override);
         when(mapper.selectBaseline("order_dispatch", "sms")).thenReturn(baseline);
 
         NotificationTemplate merged = resolver.resolve(1L, "order_dispatch", "sms", 4L);
 
+        assertEquals(0, merged.getNeedsConfig());
+    }
+
+    @Test
+    void mergedSpecWithoutCodeKeepsNeedsConfigOne() {
+        // 合并后仍无供应商模板号（sms 族）→ 1，与两行各自标志位无关
+        NotificationTemplate baseline = row(0L, "sms", "基线正文", "{\"vars\":[]}", 1);
+        NotificationTemplate override = row(1L, "sms", "覆盖正文", "{\"vars\":[]}", 0);
+        when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("sms"), eq(7L))).thenReturn(override);
+        when(mapper.selectBaseline("device_offline", "sms")).thenReturn(baseline);
+
+        NotificationTemplate merged = resolver.resolve(1L, "device_offline", "sms", 7L);
+
         assertEquals(1, merged.getNeedsConfig());
     }
 
     @Test
+    void nonSmsMergedNeedsConfigAlwaysZero() {
+        // 非 sms 族不存在短信模板号概念，即便行上标志位为 1 也必须归零
+        NotificationTemplate baseline = row(0L, "wechat", "基线正文", "{}", 1);
+        NotificationTemplate override = row(1L, "wechat", "覆盖正文", "{}", 1);
+        when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("wechat"), eq(7L))).thenReturn(override);
+        when(mapper.selectBaseline("device_offline", "wechat")).thenReturn(baseline);
+
+        NotificationTemplate merged = resolver.resolve(1L, "device_offline", "wechat", 7L);
+
+        assertEquals(0, merged.getNeedsConfig());
+    }
+
+    @Test
+    void overrideExplicitNeedsOneWithCodeIsCleared() {
+        // 契约优先于标志位：override 显式 needs=1 但 spec 已有模板号 → 0
+        NotificationTemplate baseline = row(0L, "sms", "基线正文", "{}", 0);
+        NotificationTemplate override = row(1L, "sms", "覆盖正文",
+                "{\"providerTemplateCode\":\"SMS_OVER\"}", 1);
+        when(mapper.selectOverrideByChannelId(eq(1L), eq("order_dispatch"), eq("sms"), eq(4L))).thenReturn(override);
+        when(mapper.selectBaseline("order_dispatch", "sms")).thenReturn(baseline);
+
+        NotificationTemplate merged = resolver.resolve(1L, "order_dispatch", "sms", 4L);
+
+        assertEquals(0, merged.getNeedsConfig());
+    }
+
+    @Test
     void mergeSpecVarsReplacesNonEmptyArrayAndKeepsBaselineWhenEmpty() {
-        NotificationTemplate baseline = row(0L, "基线正文",
+        NotificationTemplate baseline = row(0L, "sms", "基线正文",
                 "{\"providerTemplateCode\":\"SMS_BASE\",\"vars\":["
                         + "{\"provider\":\"baseVar\",\"source\":\"base_source\",\"required\":true}]}", 0);
-        baseline.setChannelType("sms");
         when(mapper.selectBaseline(eq("device_offline"), eq("sms"))).thenReturn(baseline);
 
-        NotificationTemplate overrideVars = row(1L, "覆盖正文",
+        NotificationTemplate overrideVars = row(1L, "sms", "覆盖正文",
                 "{\"providerTemplateCode\":\"SMS_OVER\",\"vars\":["
                         + "{\"provider\":\"overVar\",\"source\":\"over_source\",\"required\":false}]}", 0);
-        overrideVars.setChannelType("sms");
         when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("sms"), eq(7L)))
                 .thenReturn(overrideVars);
 
@@ -113,9 +155,8 @@ class MessageTemplateResolverTest {
         assertEquals("overVar", vars.getJSONObject(0).getStr("provider"));
         assertEquals("over_source", vars.getJSONObject(0).getStr("source"));
 
-        NotificationTemplate overrideEmptyVars = row(1L, "覆盖正文",
+        NotificationTemplate overrideEmptyVars = row(1L, "sms", "覆盖正文",
                 "{\"providerTemplateCode\":\"  \",\"vars\":[]}", 0);
-        overrideEmptyVars.setChannelType("sms");
         when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("sms"), eq(7L)))
                 .thenReturn(overrideEmptyVars);
 
@@ -126,9 +167,8 @@ class MessageTemplateResolverTest {
         assertEquals(1, emptyVars.size());
         assertEquals("baseVar", emptyVars.getJSONObject(0).getStr("provider"));
 
-        NotificationTemplate overrideMissingVars = row(1L, "覆盖正文",
+        NotificationTemplate overrideMissingVars = row(1L, "sms", "覆盖正文",
                 "{\"providerTemplateCode\":\"SMS_OVER3\"}", 0);
-        overrideMissingVars.setChannelType("sms");
         when(mapper.selectOverrideByChannelId(eq(1L), eq("device_offline"), eq("sms"), eq(7L)))
                 .thenReturn(overrideMissingVars);
 

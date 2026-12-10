@@ -204,6 +204,7 @@ public class NotificationTemplateService {
      * <ul>
      *   <li>启用行（enabled null 按启用 fail-closed）必须有供应商模板号，否则拒绝；草稿 enabled=0 允许空号，
      *       且入参 needsConfig 为 null 时自动置 1（显式传值不覆盖）。</li>
+     *   <li>有号时 needsConfig 归零（覆盖显式传值），保证草稿转正/补号后不再拦截。</li>
      *   <li>vars 逐行诊断：provider/source 非空、source 命中 BizVariableRegistry 白名单、provider/source 不重复，
      *       错误信息带“第 N 行”与实际值。SmsTemplateSpec.from 会静默跳过空白行，故这里用 ObjectMapper 读原始 JsonNode。</li>
      * </ul>
@@ -224,17 +225,20 @@ public class NotificationTemplateService {
 
         boolean draft = enabled != null && enabled == 0;
 
-        // 1) 供应商模板号：启用行 fail-closed（含非法 JSON/空号）；草稿允许空号并标记待配置
+        // 1) 供应商模板号：启用行 fail-closed（含非法 JSON/空号）；有号清零待配置；草稿空号置待配置
         SmsTemplateSpec spec = SmsTemplateSpec.from(renderSpecJson);
-        if (!spec.hasTemplateCode()) {
-            if (draft) {
-                if (target != null && target.getNeedsConfig() == null) {
-                    target.setNeedsConfig(1);
-                }
-            } else {
-                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
-                        "短信供应商模板号未配置：请先在阿里云审核通过后填写 SMS_xxx，或先停用/存为待配置草稿");
+        if (spec.hasTemplateCode()) {
+            // 模板号一旦配置，待配置标志必须清零；否则草稿转正后永久拦截发送
+            if (target != null) {
+                target.setNeedsConfig(0);
             }
+        } else if (draft) {
+            if (target != null && target.getNeedsConfig() == null) {
+                target.setNeedsConfig(1);
+            }
+        } else {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "短信供应商模板号未配置：请先在阿里云审核通过后填写 SMS_xxx，或先停用/存为待配置草稿");
         }
 
         // 2) vars 逐行校验（renderSpecJson 空白时无需解析）

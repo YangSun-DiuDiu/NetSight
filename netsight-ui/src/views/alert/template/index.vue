@@ -637,7 +637,7 @@ export default {
         id: row.id,
         templateCode: row.templateCode,
         templateName: row.templateName,
-        channelType: row.channelType,
+        channelType: this.familyOfInstance(row.channelType),
         channelId: row.channelId,
         content: row.content,
         enabled: row.enabled
@@ -651,7 +651,7 @@ export default {
       this.providerTemplateCode = ''
       this.specVars = []
       this.specLegacy = false
-      if (row.channelType !== 'wechat') {
+      if (this.templateForm.channelType !== 'wechat') {
         const spec = this.parseRenderSpecJson(row.renderSpecJson)
         this.providerTemplateCode = spec.providerTemplateCode
         this.specVars = spec.vars
@@ -661,7 +661,7 @@ export default {
         // 编辑时按业务类型加载变量清单（仅作用于变量面板与预览，不写回编码）
         this.loadBizVariables(row.templateCode)
       }
-      if (row.channelType === 'wechat') {
+      if (this.templateForm.channelType === 'wechat') {
         try {
           const obj = JSON.parse(row.content || '{}')
           this.wechatTemplateId = obj.templateId || ''

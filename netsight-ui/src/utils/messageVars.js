@@ -51,20 +51,20 @@ export function isRequired(variable) {
 
 // 接口不可用时的内置常用变量（降级展示，不阻断编辑）
 export const FALLBACK_VARIABLES = [
-  { sceneCode: '*', varName: 'device_name', varType: 'string', required: 1, example: '核心交换机', description: '设备名称' },
-  { sceneCode: '*', varName: 'device_ip', varType: 'ip', required: 1, example: '10.0.0.1', description: '设备 IP 地址' },
-  { sceneCode: '*', varName: 'device_type', varType: 'string', required: 0, example: '交换机', description: '设备类型' },
-  { sceneCode: '*', varName: 'location', varType: 'string', required: 0, example: '一楼机房', description: '设备所在位置' },
-  { sceneCode: '*', varName: 'severity_text', varType: 'string', required: 0, example: '一般', description: '告警级别（中文）' },
-  { sceneCode: '*', varName: 'event_state', varType: 'string', required: 0, example: '离线', description: '事件状态' },
-  { sceneCode: '*', varName: 'event_title', varType: 'string', required: 0, example: '设备离线告警', description: '事件标题' },
-  { sceneCode: '*', varName: 'content', varType: 'string', required: 0, example: '示例告警内容', description: '事件正文' },
-  { sceneCode: '*', varName: 'time', varType: 'datetime', required: 0, example: '2026-12-05 10:00:00', description: '事件发生时间' },
-  { sceneCode: '*', varName: 'order_no', varType: 'string', required: 0, example: 'WO20261205001', description: '工单编号' },
-  { sceneCode: '*', varName: 'repairer_name', varType: 'string', required: 0, example: '张工', description: '维修人员姓名' },
-  { sceneCode: '*', varName: 'device_location', varType: 'string', required: 0, example: '一楼机房', description: '设备/工单所在位置' },
-  { sceneCode: '*', varName: 'tenant_name', varType: 'string', required: 0, example: '测试租户', description: '所属租户名称' },
-  { sceneCode: '*', varName: 'part_type', varType: 'string', required: 0, example: '光模块', description: '备件类型' }
+  { varName: 'device_name', varType: 'string', required: 1, example: '核心交换机', description: '设备名称' },
+  { varName: 'device_ip', varType: 'ip', required: 1, example: '10.0.0.1', description: '设备 IP 地址' },
+  { varName: 'device_type', varType: 'string', required: 0, example: '交换机', description: '设备类型' },
+  { varName: 'location', varType: 'string', required: 0, example: '一楼机房', description: '设备所在位置' },
+  { varName: 'severity_text', varType: 'string', required: 0, example: '一般', description: '告警级别（中文）' },
+  { varName: 'event_state', varType: 'string', required: 0, example: '离线', description: '事件状态' },
+  { varName: 'event_title', varType: 'string', required: 0, example: '设备离线告警', description: '事件标题' },
+  { varName: 'content', varType: 'string', required: 0, example: '示例告警内容', description: '事件正文' },
+  { varName: 'time', varType: 'datetime', required: 0, example: '2026-12-05 10:00:00', description: '事件发生时间' },
+  { varName: 'order_no', varType: 'string', required: 0, example: 'WO20261205001', description: '工单编号' },
+  { varName: 'repairer_name', varType: 'string', required: 0, example: '张工', description: '维修人员姓名' },
+  { varName: 'device_location', varType: 'string', required: 0, example: '一楼机房', description: '设备/工单所在位置' },
+  { varName: 'tenant_name', varType: 'string', required: 0, example: '测试租户', description: '所属租户名称' },
+  { varName: 'part_type', varType: 'string', required: 0, example: '光模块', description: '备件类型' }
 ]
 
 /**

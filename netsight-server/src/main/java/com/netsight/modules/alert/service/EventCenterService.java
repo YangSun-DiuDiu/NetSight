@@ -13,8 +13,11 @@ import com.netsight.modules.alert.entity.EventRecord;
 import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.entity.NotificationLog;
 import com.netsight.modules.alert.entity.NotificationRule;
+import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.event.AlertEvent;
 import com.netsight.modules.alert.mapper.EventRecordMapper;
+import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
+import com.netsight.modules.alert.message.BizTypeRegistry;
 import com.netsight.modules.alert.message.MessageContext;
 import com.netsight.modules.alert.message.MessageDispatchService;
 import com.netsight.modules.system.entity.SysTenant;
@@ -59,20 +62,6 @@ public class EventCenterService {
      */
     private static final Duration DEDUP_TTL = Duration.ofHours(24);
 
-    /**
-     * 事件类型 → 统一消息场景映射。规则未显式绑定场景编码时按事件类型回退；
-     * 仍未识别的事件类型回退 {@code tpl_manual} 并记 warn 日志。
-     */
-    private static final Map<String, String> EVENT_SCENE_MAP = Map.ofEntries(
-            Map.entry("device_offline", "tpl_device_offline"),
-            Map.entry("device_line_abnormal", "tpl_device_line"),
-            Map.entry("device_recovered", "tpl_device_recovered"),
-            Map.entry("device_cpu_high", "tpl_device_cpu_high"),
-            Map.entry("device_mem_high", "tpl_device_mem_high"),
-            Map.entry("stock_low", "tpl_stock_low"),
-            Map.entry("order_dispatch", "tpl_order_dispatch"),
-            Map.entry("manual_notify", "tpl_manual"));
-
     private final EventRecordMapper eventMapper;
     private final NotificationRuleService ruleService;
     private final NotificationLogService logService;
@@ -89,6 +78,8 @@ public class EventCenterService {
      * 否则 /alert/push 会阻塞到通知发送完成（PushPlus 重试时可达 10s+，导致边缘网关请求超时重复补传）。
      */
     private final ObjectProvider<EventCenterService> selfProvider;
+    /** 规则绑定模板加载（异步线程无租户上下文，使用 @InterceptorIgnore 方法并显式校验租户） */
+    private final NotificationTemplateMapper templateMapper;
 
     /**
      * 事件统一接入（同步入库，异步处理，不阻塞业务）
@@ -132,31 +123,7 @@ public class EventCenterService {
     }
 
     /**
-     * 手动触发事件：管理员手动选择通道/联系人/内容发送
-     * 不走规则匹配，直接按传入参数分发
-     *
-     * @param contactIds 通知联系人 ID（按通道分别解析；仅 pushplus 通道时可为空）
-     */
-    public Long manualEvent(Long tenantId, String eventType, String bizId, String content,
-                            List<Long> contactIds, List<Long> channels) {
-        EventRecord event = new EventRecord();
-        event.setTenantId(tenantId);
-        event.setEventType(eventType);
-        event.setEventSource("manual");
-        event.setSeverity("info");
-        event.setBizId(bizId);
-        event.setContent(content);
-        event.setStatus("pending");
-        event.setRetryCount(0);
-        eventMapper.insert(event);
-
-        // 手动发送不参与 24 小时去重（管理员主动补发/公告）
-        dispatchManual(event, contactIds, channels, content);
-        return event.getId();
-    }
-
-    /**
-     * 异步处理事件：规则匹配 → 去重 → 路由分发 → 状态回写
+     * 异步处理事件：恢复清键 → 业务类型归一化 → 规则匹配 → 模板校验 → 去重 → 按规则模板单次派发 → 状态回写
      */
     @Async("eventExecutor")
     public void asyncProcess(Long eventId) {
@@ -172,12 +139,18 @@ public class EventCenterService {
                 log.error("发布告警事件异常 eventId={}: {}", eventId, e.getMessage());
             }
 
-            // 0.5 设备恢复事件：清除该设备的离线/外线去重键，确保"恢复后再离线"能再次通知
-            if ("device_recovered".equals(event.getEventType()) && StringUtils.hasText(event.getBizId())) {
+            // 0.5 设备/网关恢复事件：清除该设备离线去重键，确保"恢复后再离线"能再次通知
+            if (("device_recovered".equals(event.getEventType())
+                    || "gateway_recovered".equals(event.getEventType()))
+                    && StringUtils.hasText(event.getBizId())) {
                 try {
-                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":device_offline");
+                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":" + BizTypeRegistry.DEVICE_OFFLINE);
+                    // 兼容旧版本遗留的外线异常去重键（一次性清理，新链路不再写入）
                     redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":device_line_abnormal");
-                    log.info("事件[{}]设备恢复，已清除离线/外线去重键 bizId={}", eventId, event.getBizId());
+                    // 兼容旧版本 gateway_offline 原始事件类型键（旧代码用 event.getEventType() 拼键，
+                    // 网关离线事件旧键为 :gateway_offline；新链路统一写 :device_offline）
+                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":gateway_offline");
+                    log.info("事件[{}]设备恢复，已清除离线去重键 bizId={}", eventId, event.getBizId());
                 } catch (Exception e) {
                     log.warn("清除去重键失败 bizId={}: {}", event.getBizId(), e.getMessage());
                 }
@@ -188,50 +161,66 @@ public class EventCenterService {
             update.setStatus("processing");
             eventMapper.updateById(update);
 
-            // 1. 规则匹配（租户内启用规则，event_type 相同，condition 满足）
+            // 1. 业务类型归一化：仅设备离线（含网关离线）进入规则匹配；其余事件只入库不发送
+            String bizType = BizTypeRegistry.bizTypeOf(event.getEventType());
+            if (bizType == null) {
+                markEvent(eventId, "sent", null, null);
+                log.info("事件[{}]{}不属于通知业务类型，仅记录不发送", eventId, event.getEventType());
+                return;
+            }
+
+            // 2. 规则匹配：租户内启用规则，event_type 与归一化业务类型相等（v6 无条件匹配）
             List<NotificationRule> rules = ruleService.listEnabledRules(event.getTenantId());
             List<NotificationRule> matched = rules.stream()
-                    .filter(r -> event.getEventType().equals(r.getEventType()))
-                    .filter(r -> matchCondition(r, event))
+                    .filter(r -> bizType.equals(r.getEventType()))
                     .toList();
             if (matched.isEmpty()) {
-                // 无匹配规则：事件入库但不发送，标记 sent（已受理）
                 markEvent(eventId, "sent", null, null);
                 log.info("事件[{}]{}无匹配路由规则，仅记录不发送", eventId, event.getEventType());
                 return;
             }
-            // 2. 取最新一条规则执行发送（按配置）
             NotificationRule rule = matched.get(0);
-            // 解析接收人：按联系人 ID 查联系人（异步线程无租户上下文，显式带事件租户防跨租户），
-            // 派发时由派发链路按通道分别解析 mobile/openid，pushplus 忽略接收人按租户 token 群发。
+
+            // 3. 先校验规则绑定模板（失效则落失败日志，不写去重键，便于管理员修复后重试）
+            MessageContext ctx = buildMessageContext(event, bizType);
+            NotificationTemplate template = rule.getTemplateId() == null ? null
+                    : templateMapper.selectByIdIgnoreTenant(rule.getTemplateId(), event.getTenantId()); // R12 两参
+            if (!isUsableBoundTemplate(template, event.getTenantId())) {
+                String reason = "规则绑定的模板不存在、跨租户、已停用或未配置渠道实例";
+                dispatchService.recordFailure(ctx, reason);
+                markEvent(eventId, "failed", rule.getId(), rule.getRuleName());
+                log.warn("事件[{}]规则[{}]绑定模板失效：{}", eventId, rule.getId(), reason);
+                return;
+            }
+
+            // 4. 解析接收人（异步线程无租户上下文，显式带事件租户防跨租户）
             List<Long> contactIds = ruleService.parseContactIds(rule);
             List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
 
-            // 3. 去重限流：同一 biz_id + event_type 窗口内只发送一次
+            // 5. 去重限流：同一 biz_id + 业务类型 24h 内只发送一次
             boolean deduped = false;
             if (StringUtils.hasText(event.getBizId())) {
-                String dedupKey = DEDUP_KEY_PREFIX + event.getBizId() + ":" + event.getEventType();
+                String dedupKey = DEDUP_KEY_PREFIX + event.getBizId() + ":" + bizType;
                 Boolean first = redisTemplate.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_TTL);
                 deduped = first != null && !first;
             }
             if (deduped) {
                 markEvent(eventId, "sent", rule.getId(), rule.getRuleName());
-                log.info("事件[{}]命中去重（bizId={} 5分钟内已发送），跳过发送", eventId, event.getBizId());
+                log.info("事件[{}]命中去重（bizId={} 24小时内已发送），跳过发送", eventId, event.getBizId());
                 return;
             }
 
-            // 4. 路由分发：场景取值 规则 sceneCode → 事件类型映射表 → 回退 tpl_manual；统一走场景派发
-            String scene = resolveScene(rule.getSceneCode(), event.getEventType());
-            MessageContext ctx = buildMessageContext(event, scene);
-            List<NotificationLog> logs = dispatchService.dispatchByScene(ctx, contacts);
+            // 6. 按规则绑定的模板行单次派发（D1：规则→模板→渠道 1:1:1，不遍历多模板）
+            List<NotificationLog> logs = dispatchService.dispatchWithTemplate(ctx, template, contacts);
 
-            // 5. 状态回写
+            // 7. 状态回写
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
             String status = failCount == 0 ? "sent" : (failCount == logs.size() ? "failed" : "part_failed");
             markEvent(eventId, status, rule.getId(), rule.getRuleName());
             log.info("事件[{}]{}处理完成，发送日志{}条，失败{}条",
                     eventId, event.getEventType(), logs.size(), failCount);
-            // 6. 实时推送：新告警事件广播（大屏/告警中心实时刷新）
+
+            // 8. 实时推送：新告警事件广播（大屏/告警中心实时刷新）
             try {
                 PushWebSocketHandler.broadcast("event", Map.of(
                         "eventId", eventId, "eventType", event.getEventType(),
@@ -248,108 +237,13 @@ public class EventCenterService {
         }
     }
 
-    /**
-     * 手动发送分发（不参与去重，直接发送并记录）。
-     * 已迁入统一消息模型：组装 {@link MessageContext} 后按所选通道实例 ID 列表派发，
-     * 模板经「租户覆盖行优先 + 平台基线兜底」解析；pushplus 通道忽略接收人按租户 token 群发，
-     * 故 contacts 为空也允许发送（仅 pushplus 场景）。
-     */
-    private void dispatchManual(EventRecord event, List<Long> contactIds, List<Long> channels, String content) {
-        if (channels == null || channels.isEmpty()) {
-            markEvent(event.getId(), "sent", null, null);
-            return;
-        }
-        try {
-            List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
-            String scene = EVENT_SCENE_MAP.getOrDefault(event.getEventType(), "tpl_manual");
-            MessageContext ctx = buildManualContext(event, scene, content);
-            List<NotificationLog> logs = dispatchService.dispatch(ctx, contacts, channels);
-            long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
-            String status = failCount == 0 ? "sent" : (failCount == logs.size() ? "failed" : "part_failed");
-            markEvent(event.getId(), status, null, null);
-        } catch (Exception e) {
-            log.error("手动发送失败 eventId={}: {}", event.getId(), e.getMessage(), e);
-            markEvent(event.getId(), "failed", null, null);
-        }
-    }
-
-    /**
-     * 组装手动通知上下文：变量只写规范 snake_case，剔除旧链路字面别名键 device_location；
-     * 正文写入 content 变量，标题取手动正文（模板标题非空时由渲染器覆盖）。
-     */
-    private MessageContext buildManualContext(EventRecord event, String scene, String content) {
-        MessageContext.Builder builder = MessageContext.builder(scene, event.getTenantId(), event.getBizId())
-                .title(nullToEmpty(content))
-                .severity(nullToEmpty(event.getSeverity()));
-        Map<String, Object> vars = buildVars(event);
-        vars.forEach((k, v) -> {
-            // device_location 为存量模板字面键备份，统一模型上下文只保留规范 snake_case（location）
-            if ("device_location".equals(k)) {
-                return;
-            }
-            builder.put(k, v == null ? "" : String.valueOf(v));
-        });
-        builder.put("content", content == null ? "" : content);
-        return builder.build();
-    }
-
-    /**
-     * 场景取值：规则绑定 sceneCode 优先；缺失时按事件类型映射；仍未识别回退 tpl_manual 并记 warn。
-     */
-    private String resolveScene(String ruleSceneCode, String eventType) {
-        if (StringUtils.hasText(ruleSceneCode)) {
-            return ruleSceneCode;
-        }
-        String mapped = EVENT_SCENE_MAP.get(eventType);
-        if (mapped != null) {
-            return mapped;
-        }
-        log.warn("事件类型[{}]未识别场景映射，回退 tpl_manual", eventType);
-        return "tpl_manual";
-    }
-
-    /**
-     * 规则条件匹配：condition 为空匹配全部；否则按字段/标签相等匹配
-     */
-    private boolean matchCondition(NotificationRule rule, EventRecord event) {
-        Map<String, Object> condition = ruleService.parseCondition(rule);
-        if (condition == null || condition.isEmpty()) {
-            return true;
-        }
-        for (Map.Entry<String, Object> entry : condition.entrySet()) {
-            String expected = String.valueOf(entry.getValue());
-            String actual = conditionValue(entry.getKey(), event);
-            if (!expected.equals(actual)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
-     * 取条件字段的实际值（优先级：事件字段 > labels）
-     */
-    private String conditionValue(String field, EventRecord event) {
-        switch (field) {
-            case "severity":
-                return event.getSeverity() == null ? "" : event.getSeverity();
-            case "device_type":
-                return event.getDeviceType() == null ? "" : event.getDeviceType();
-            case "device_ip":
-                return event.getDeviceIp() == null ? "" : event.getDeviceIp();
-            case "event_source":
-                return event.getEventSource() == null ? "" : event.getEventSource();
-            default:
-                // 从 labels_json 中取
-                try {
-                    Map<String, Object> labels = objectMapper.readValue(event.getLabelsJson(), new TypeReference<>() {
-                    });
-                    Object v = labels.get(field);
-                    return v == null ? "" : String.valueOf(v);
-                } catch (Exception e) {
-                    return "";
-                }
-        }
+    /** 规则绑定模板必须：存在、同租户、启用、已绑渠道实例、业务类型为 device_offline。 */
+    private boolean isUsableBoundTemplate(NotificationTemplate tpl, Long tenantId) {
+        return tpl != null
+                && tenantId != null && tenantId.equals(tpl.getTenantId())
+                && tpl.getEnabled() != null && tpl.getEnabled() == 1
+                && tpl.getChannelId() != null
+                && BizTypeRegistry.DEVICE_OFFLINE.equals(tpl.getTemplateCode());
     }
 
     /**
@@ -389,8 +283,8 @@ public class EventCenterService {
      * 组装统一消息上下文（设备类事件场景）：变量只写 snake_case，labels_json 合并保留；
      * 不设 jumpUrl——跳转行为仍由模板行/通道 config 决定，避免 H5 路径口径漂移。
      */
-    private MessageContext buildMessageContext(EventRecord event, String scene) {
-        MessageContext.Builder builder = MessageContext.builder(scene, event.getTenantId(), event.getBizId())
+    private MessageContext buildMessageContext(EventRecord event, String bizType) {
+        MessageContext.Builder builder = MessageContext.builder(bizType, event.getTenantId(), event.getBizId())
                 .title(nullToEmpty(event.getContent()))
                 .severity(nullToEmpty(event.getSeverity()));
         Map<String, Object> vars = buildVars(event);
@@ -401,7 +295,21 @@ public class EventCenterService {
             }
             builder.put(k, v == null ? "" : String.valueOf(v));
         });
+        builder.put("severity_text", severityText(event.getSeverity()));
         return builder.build();
+    }
+
+    /** 告警级别英文码 → 中文文案（模板 {{severity_text}} 占位符使用）。 */
+    private String severityText(String severity) {
+        if (severity == null) {
+            return "";
+        }
+        return switch (severity) {
+            case "critical" -> "严重";
+            case "warning" -> "警告";
+            case "info" -> "信息";
+            default -> severity;
+        };
     }
 
     /**

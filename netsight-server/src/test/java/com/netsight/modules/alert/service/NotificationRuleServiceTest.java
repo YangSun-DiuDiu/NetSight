@@ -2,10 +2,10 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.LoginUser;
-import com.netsight.modules.alert.entity.MessageScene;
 import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.mapper.MessageSceneMapper;
+import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
+import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,13 +32,13 @@ class NotificationRuleServiceTest {
     private NotificationRuleMapper ruleMapper;
 
     @Mock
-    private MessageSceneMapper sceneMapper;
+    private NotificationTemplateMapper templateMapper;
 
     private NotificationRuleService service;
 
     @BeforeEach
     void setUp() {
-        service = new NotificationRuleService(ruleMapper, sceneMapper, new ObjectMapper());
+        service = new NotificationRuleService(ruleMapper, templateMapper, new ObjectMapper());
     }
 
     @AfterEach
@@ -46,62 +46,109 @@ class NotificationRuleServiceTest {
         SecurityContextHolder.clearContext();
     }
 
-    private NotificationRule rule(String sceneCode) {
+    /** 构造租户 7 的 device_offline 规则；templateId 由用例指定。 */
+    private NotificationRule rule(Long templateId) {
         NotificationRule rule = new NotificationRule();
         rule.setTenantId(7L);
         rule.setEventType("device_offline");
-        rule.setSceneCode(sceneCode);
+        rule.setTemplateId(templateId);
         rule.setEnabled(1);
+        rule.setReceiverStrategyJson("{}");
         return rule;
     }
 
-    private MessageScene enabledScene() {
-        MessageScene scene = new MessageScene();
-        scene.setSceneCode("tpl_device_offline");
-        scene.setEnabled(1);
-        return scene;
+    /** 构造可通过绑定校验的模板：租户 7、device_offline、启用、已绑实例 3。 */
+    private NotificationTemplate boundTemplate(Long id, Long tenantId, String code) {
+        NotificationTemplate tpl = new NotificationTemplate();
+        tpl.setId(id);
+        tpl.setTenantId(tenantId);
+        tpl.setTemplateCode(code);
+        tpl.setEnabled(1);
+        tpl.setChannelId(3L);
+        return tpl;
     }
 
     @Test
-    void rejectsBlankSceneCode() {
-        ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.addRule(rule(null)));
+    void addRuleRejectsMissingTemplateId() {
+        NotificationRule rule = rule(null);
 
-        assertEquals("场景编码不能为空", exception.getMessage());
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addRule(rule));
+
+        assertEquals("请选择绑定的消息模板", exception.getMessage());
         verify(ruleMapper, never()).insert(any(NotificationRule.class));
     }
 
     @Test
-    void rejectsMissingScene() {
-        when(sceneMapper.selectById("tpl_not_exist")).thenReturn(null);
+    void addRuleRejectsTemplateOfOtherTenant() {
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 999L, "device_offline"));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.addRule(rule("tpl_not_exist")));
+                () -> service.addRule(rule(9L)));
 
-        assertEquals("场景不存在或已停用: tpl_not_exist", exception.getMessage());
+        assertEquals("绑定的模板不存在或不属于当前租户", exception.getMessage());
         verify(ruleMapper, never()).insert(any(NotificationRule.class));
     }
 
     @Test
-    void rejectsDisabledScene() {
-        MessageScene disabled = enabledScene();
-        disabled.setEnabled(0);
-        when(sceneMapper.selectById("tpl_device_offline")).thenReturn(disabled);
+    void addRuleRejectsTemplateOfWrongBizType() {
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "order_dispatch"));
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.addRule(rule("tpl_device_offline")));
+                () -> service.addRule(rule(9L)));
 
-        assertEquals("场景不存在或已停用: tpl_device_offline", exception.getMessage());
+        assertEquals("规则只能绑定设备离线通知模板", exception.getMessage());
+        verify(ruleMapper, never()).insert(any(NotificationRule.class));
+    }
+
+    @Test
+    void addRuleRejectsDisabledTemplate() {
+        NotificationTemplate tpl = boundTemplate(9L, 7L, "device_offline");
+        tpl.setEnabled(0);
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L)).thenReturn(tpl);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addRule(rule(9L)));
+
+        assertEquals("绑定的模板已停用，请启用后再保存规则", exception.getMessage());
+        verify(ruleMapper, never()).insert(any(NotificationRule.class));
+    }
+
+    @Test
+    void addRuleRejectsUnboundTemplate() {
+        NotificationTemplate tpl = boundTemplate(9L, 7L, "device_offline");
+        tpl.setChannelId(null);
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L)).thenReturn(tpl);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addRule(rule(9L)));
+
+        assertEquals("绑定的模板未配置渠道实例", exception.getMessage());
+        verify(ruleMapper, never()).insert(any(NotificationRule.class));
+    }
+
+    @Test
+    void addRuleRejectsNonOfflineEventType() {
+        NotificationRule rule = rule(9L);
+        rule.setEventType("stock_low");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addRule(rule));
+
+        assertEquals("当前仅支持设备离线通知规则", exception.getMessage());
         verify(ruleMapper, never()).insert(any(NotificationRule.class));
     }
 
     @Test
     void rejectsDuplicateEnabledRuleInSameTenant() {
-        when(sceneMapper.selectById("tpl_device_offline")).thenReturn(enabledScene());
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "device_offline"));
         when(ruleMapper.selectCount(any())).thenReturn(1L);
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.addRule(rule("tpl_device_offline")));
+                () -> service.addRule(rule(9L)));
 
         assertEquals("该事件类型已存在启用规则", exception.getMessage());
         verify(ruleMapper, never()).insert(any(NotificationRule.class));
@@ -109,10 +156,11 @@ class NotificationRuleServiceTest {
 
     @Test
     void insertsValidRule() {
-        when(sceneMapper.selectById("tpl_device_offline")).thenReturn(enabledScene());
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "device_offline"));
         when(ruleMapper.selectCount(any())).thenReturn(0L);
 
-        service.addRule(rule("tpl_device_offline"));
+        service.addRule(rule(9L));
 
         verify(ruleMapper).insert(any(NotificationRule.class));
     }
@@ -126,7 +174,7 @@ class NotificationRuleServiceTest {
         exist.setTenantId(7L);
         when(ruleMapper.selectById(43L)).thenReturn(exist);
 
-        NotificationRule update = rule("tpl_device_offline");
+        NotificationRule update = rule(9L);
         update.setId(43L);
         assertThrows(ServiceException.class, () -> service.updateRule(update));
         verify(ruleMapper, never()).updateById(any(NotificationRule.class));
@@ -139,10 +187,11 @@ class NotificationRuleServiceTest {
         exist.setId(43L);
         exist.setTenantId(7L);
         when(ruleMapper.selectById(43L)).thenReturn(exist);
-        when(sceneMapper.selectById("tpl_device_offline")).thenReturn(enabledScene());
+        when(templateMapper.selectByIdIgnoreTenant(9L, 7L))
+                .thenReturn(boundTemplate(9L, 7L, "device_offline"));
         when(ruleMapper.selectCount(any())).thenReturn(0L);
 
-        NotificationRule update = rule("tpl_device_offline");
+        NotificationRule update = rule(9L);
         update.setId(43L);
         service.updateRule(update);
 

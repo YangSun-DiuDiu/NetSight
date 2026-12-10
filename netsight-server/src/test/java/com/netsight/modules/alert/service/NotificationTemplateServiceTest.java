@@ -2,7 +2,9 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.LoginUser;
+import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.entity.NotificationTemplate;
+import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,12 +40,15 @@ class NotificationTemplateServiceTest {
     @Mock
     private NotifyChannelService notifyChannelService;
 
+    @Mock
+    private NotificationRuleMapper ruleMapper;
+
     private NotificationTemplateService service;
 
     @BeforeEach
     void setUp() {
         service = new NotificationTemplateService(
-                templateMapper, JsonMapper.builder().build(), notifyChannelService);
+                templateMapper, JsonMapper.builder().build(), notifyChannelService, ruleMapper);
     }
 
     @AfterEach
@@ -56,7 +61,7 @@ class NotificationTemplateServiceTest {
         template.setTenantId(7L);
         template.setChannelType("wechat");
         template.setChannelId(7L);
-        template.setTemplateCode("tpl_device_offline");
+        template.setTemplateCode("device_offline");
         template.setContent(content);
         return template;
     }
@@ -143,7 +148,7 @@ class NotificationTemplateServiceTest {
         exist.setTenantId(7L);
         exist.setChannelType("wechat");
         exist.setChannelId(7L);
-        exist.setTemplateCode("tpl_device_offline");
+        exist.setTemplateCode("device_offline");
         when(templateMapper.selectById(43L)).thenReturn(exist);
 
         NotificationTemplate update = new NotificationTemplate();
@@ -173,7 +178,7 @@ class NotificationTemplateServiceTest {
         exist.setTenantId(7L);
         exist.setChannelType("wechat");
         exist.setChannelId(7L);
-        exist.setTemplateCode("tpl_device_offline");
+        exist.setTemplateCode("device_offline");
         when(templateMapper.selectById(43L)).thenReturn(exist);
         when(templateMapper.selectCount(any())).thenReturn(1L);
 
@@ -181,7 +186,7 @@ class NotificationTemplateServiceTest {
         update.setId(43L);
         update.setChannelType("wechat");
         update.setChannelId(7L);
-        update.setTemplateCode("tpl_order_dispatch");
+        update.setTemplateCode("order_dispatch");
         update.setContent(VALID_WECHAT_CONTENT);
 
         ServiceException exception = assertThrows(ServiceException.class,
@@ -204,7 +209,7 @@ class NotificationTemplateServiceTest {
         exist.setTenantId(7L);
         exist.setChannelType("wechat");
         exist.setChannelId(7L);
-        exist.setTemplateCode("tpl_device_offline");
+        exist.setTemplateCode("device_offline");
         when(templateMapper.selectById(43L)).thenReturn(exist);
         when(templateMapper.selectCount(any())).thenReturn(0L);
 
@@ -212,11 +217,116 @@ class NotificationTemplateServiceTest {
         update.setId(43L);
         update.setChannelType("wechat");
         update.setChannelId(7L);
-        update.setTemplateCode("tpl_device_offline");
+        update.setTemplateCode("device_offline");
         update.setContent(VALID_WECHAT_CONTENT);
 
         service.updateTemplate(update);
 
         verify(templateMapper).updateById(update);
+    }
+
+    @Test
+    void rejectsUnsupportedBizTypeOnAdd() {
+        NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
+        template.setTemplateCode("stock_low");
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addTemplate(template));
+
+        assertEquals("不支持的模板业务类型: stock_low", exception.getMessage());
+        verify(templateMapper, never()).insert(any(NotificationTemplate.class));
+    }
+
+    @Test
+    void rejectsFamilyNotAllowedForBizType() {
+        NotificationTemplate template = wechatTemplate(VALID_WECHAT_CONTENT);
+        template.setTemplateCode("login_code"); // login_code 仅允许 sms
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.addTemplate(template));
+
+        assertEquals("模板渠道类型[wechat]不被业务类型[login_code]允许", exception.getMessage());
+    }
+
+    @Test
+    void deleteRejectsBuiltinLoginCodeTemplate() {
+        loginAs(1L, false);
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(1L);
+        exist.setTenantId(1L);
+        exist.setTemplateCode("login_code");
+        exist.setChannelType("sms");
+        when(templateMapper.selectById(1L)).thenReturn(exist);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.deleteTemplate(1L));
+
+        assertEquals("系统内置模板不可删除", exception.getMessage());
+        verify(templateMapper, never()).deleteById(any());
+    }
+
+    @Test
+    void deleteRejectsTemplateBoundByRule() {
+        loginAs(7L, false);
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(43L);
+        exist.setTenantId(7L);
+        exist.setTemplateCode("device_offline");
+        exist.setChannelType("wechat");
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(ruleMapper.selectCount(any())).thenReturn(1L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.deleteTemplate(43L));
+
+        assertEquals("该模板已被通知规则绑定，请先解除规则绑定后再删除", exception.getMessage());
+        verify(templateMapper, never()).deleteById(any());
+    }
+
+    @Test
+    void deleteAllowsUnboundTemplate() {
+        loginAs(7L, false);
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(43L);
+        exist.setTenantId(7L);
+        exist.setTemplateCode("device_offline");
+        exist.setChannelType("wechat");
+        when(templateMapper.selectById(43L)).thenReturn(exist);
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+
+        service.deleteTemplate(43L);
+
+        verify(templateMapper).deleteById(43L);
+    }
+
+    @Test
+    void updateRejectsChangingBuiltinTemplateFamily() {
+        loginAs(1L, false);
+        NotificationTemplate exist = new NotificationTemplate();
+        exist.setId(1L);
+        exist.setTenantId(1L);
+        exist.setTemplateCode("login_code");
+        exist.setChannelType("sms");
+        exist.setChannelId(3L);
+        when(templateMapper.selectById(1L)).thenReturn(exist);
+
+        NotificationTemplate update = new NotificationTemplate();
+        update.setId(1L);
+        update.setChannelType("wechat");
+        update.setChannelId(3L);
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> service.updateTemplate(update));
+
+        assertEquals("系统内置模板渠道类型不可修改", exception.getMessage());
+        verify(templateMapper, never()).updateById(any(NotificationTemplate.class));
+    }
+
+    private void loginAs(Long tenantId, boolean superAdmin) {
+        LoginUser user = new LoginUser();
+        user.setTenantId(tenantId);
+        user.setIsSuperAdmin(superAdmin);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
     }
 }

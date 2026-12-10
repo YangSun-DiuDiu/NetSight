@@ -7,8 +7,11 @@ import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.alert.channel.WechatTemplatePayload;
+import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.entity.NotificationTemplate;
+import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
+import com.netsight.modules.alert.message.BizTypeRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -36,6 +39,7 @@ public class NotificationTemplateService {
     private final NotificationTemplateMapper templateMapper;
     private final ObjectMapper objectMapper;
     private final NotifyChannelService notifyChannelService;
+    private final NotificationRuleMapper ruleMapper;
 
     /**
      * 分页查询模板（租户隔离）
@@ -64,6 +68,7 @@ public class NotificationTemplateService {
         if (template.getChannelId() == null) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "模板必须绑定通道实例（channelId 不能为空）");
         }
+        validateBizTypeAndFamily(template.getTemplateCode(), template.getChannelType());
         validateWechatContent(template.getChannelType(), template.getContent());
         if (template.getTenantId() == null) {
             template.setTenantId(SecurityUtils.getTenantId());
@@ -96,6 +101,18 @@ public class NotificationTemplateService {
         // 唯一性校验与新增同口径：(tenantId, templateCode)，排除自身；不过滤 enabled
         String effectiveCode = StringUtils.hasText(template.getTemplateCode())
                 ? template.getTemplateCode() : exist.getTemplateCode();
+        String effectiveChannelType = StringUtils.hasText(template.getChannelType())
+                ? template.getChannelType() : exist.getChannelType();
+        // 系统内置模板（login_code）：编码与渠道族锁定，防止改坏登录短信链路
+        if (BizTypeRegistry.isSystemBuiltin(effectiveCode)) {
+            if (!exist.getTemplateCode().equals(effectiveCode)) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "系统内置模板编码不可修改");
+            }
+            if (!exist.getChannelType().equals(effectiveChannelType)) {
+                throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "系统内置模板渠道类型不可修改");
+            }
+        }
+        validateBizTypeAndFamily(effectiveCode, effectiveChannelType);
         Long duplicateCount = templateMapper.selectCount(new LambdaQueryWrapper<NotificationTemplate>()
                 .eq(NotificationTemplate::getTemplateCode, effectiveCode)
                 .eq(NotificationTemplate::getTenantId, exist.getTenantId())
@@ -105,9 +122,7 @@ public class NotificationTemplateService {
                     "该场景在当前租户下已存在模板");
         }
         notifyChannelService.assertChannelUsable(template.getChannelId(), exist.getTenantId());
-        String channelType = StringUtils.hasText(template.getChannelType())
-                ? template.getChannelType() : exist.getChannelType();
-        validateWechatContent(channelType, template.getContent());
+        validateWechatContent(effectiveChannelType, template.getContent());
         templateMapper.updateById(template);
     }
 
@@ -120,6 +135,15 @@ public class NotificationTemplateService {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "模板不存在");
         }
         checkTenantPermission(exist.getTenantId());
+        if (BizTypeRegistry.isSystemBuiltin(exist.getTemplateCode())) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "系统内置模板不可删除");
+        }
+        Long bound = ruleMapper.selectCount(new LambdaQueryWrapper<NotificationRule>()
+                .eq(NotificationRule::getTemplateId, id));
+        if (bound != null && bound > 0) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "该模板已被通知规则绑定，请先解除规则绑定后再删除");
+        }
         templateMapper.deleteById(id);
     }
 
@@ -139,6 +163,18 @@ public class NotificationTemplateService {
         }
         matcher.appendTail(sb);
         return sb.toString();
+    }
+
+    /** 业务类型必须在白名单；渠道族必须是该业务允许的族。 */
+    private void validateBizTypeAndFamily(String templateCode, String channelType) {
+        if (!BizTypeRegistry.isSupported(templateCode)) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "不支持的模板业务类型: " + templateCode);
+        }
+        if (!StringUtils.hasText(channelType)
+                || !BizTypeRegistry.allowedFamilies(templateCode).contains(channelType)) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "模板渠道类型[" + channelType + "]不被业务类型[" + templateCode + "]允许");
+        }
     }
 
     /**

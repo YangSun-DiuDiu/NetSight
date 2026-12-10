@@ -121,7 +121,7 @@ class NotificationTemplateServiceTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> service.addTemplate(template));
 
-        assertEquals("该场景在当前租户下已存在模板", exception.getMessage());
+        assertEquals("该业务类型在当前租户下已存在模板", exception.getMessage());
         verify(templateMapper, never()).insert(any(NotificationTemplate.class));
     }
 
@@ -194,7 +194,7 @@ class NotificationTemplateServiceTest {
         ServiceException exception = assertThrows(ServiceException.class,
                 () -> service.updateTemplate(update));
 
-        assertEquals("该场景在当前租户下已存在模板", exception.getMessage());
+        assertEquals("该业务类型在当前租户下已存在模板", exception.getMessage());
         verify(templateMapper, never()).updateById(any(NotificationTemplate.class));
     }
 

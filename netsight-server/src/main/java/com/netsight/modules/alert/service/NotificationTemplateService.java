@@ -66,7 +66,7 @@ public class NotificationTemplateService {
 
     /**
      * 新增模板。
-     * 1:1:1 收口后唯一性约束为 (tenantId, templateCode)：一个场景编码在一个租户下至多一条启用模板行；
+     * 1:1:1 收口后唯一性约束为 (tenantId, templateCode)：一个业务类型编码在一个租户下至多一条模板行（新增/修改计数均不过滤 enabled）；
      * 渠道实例由模板行 channel_id 绑定，channelId 非空与渠道可用性校验见下。
      */
     public void addTemplate(NotificationTemplate template) {
@@ -90,7 +90,7 @@ public class NotificationTemplateService {
                 .eq(NotificationTemplate::getTenantId, template.getTenantId()));
         if (count != null && count > 0) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
-                    "该场景在当前租户下已存在模板");
+                    "该业务类型在当前租户下已存在模板");
         }
         templateMapper.insert(template);
     }
@@ -140,7 +140,7 @@ public class NotificationTemplateService {
                 .ne(NotificationTemplate::getId, template.getId()));
         if (duplicateCount != null && duplicateCount > 0) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
-                    "该场景在当前租户下已存在模板");
+                    "该业务类型在当前租户下已存在模板");
         }
         notifyChannelService.assertChannelUsable(template.getChannelId(), exist.getTenantId());
         validateWechatContent(effectiveChannelType, template.getContent());

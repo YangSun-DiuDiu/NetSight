@@ -160,8 +160,6 @@ export default {
         { value: 'device_offline', label: '设备离线' },
         { value: 'device_line_abnormal', label: '链路异常' },
         { value: 'device_recovered', label: '故障恢复' },
-        { value: 'device_cpu_high', label: 'CPU过高' },
-        { value: 'device_mem_high', label: '内存过高' },
         { value: 'order_dispatch', label: '工单派发' },
         { value: 'stock_low', label: '库存预警' },
         { value: 'manual_notify', label: '手动通知' }
@@ -170,8 +168,6 @@ export default {
         device_offline: 'tpl_device_offline',
         device_line_abnormal: 'tpl_device_line',
         device_recovered: 'tpl_device_recovered',
-        device_cpu_high: 'tpl_device_cpu_high',
-        device_mem_high: 'tpl_device_mem_high',
         order_dispatch: 'tpl_order_dispatch',
         stock_low: 'tpl_stock_low',
         manual_notify: 'tpl_manual'
@@ -340,8 +336,6 @@ export default {
         device_offline: '设备离线',
         device_line_abnormal: '链路异常',
         device_recovered: '故障恢复',
-        device_cpu_high: 'CPU过高',
-        device_mem_high: '内存过高',
         gateway_offline: '网关离线',
         gateway_recovered: '网关恢复',
         order_dispatch: '工单派发',

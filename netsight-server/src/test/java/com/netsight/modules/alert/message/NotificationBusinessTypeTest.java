@@ -7,15 +7,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class NotificationBusinessTypeTest {
 
     @Test
-    void configurableContainsSevenPushableTypesAndExcludesGatewayAndManual() {
+    void configurableContainsFivePushableTypesAndExcludesGatewayAndManual() {
         List<NotificationBusinessType> all = NotificationBusinessType.configurable();
         List<String> codes = all.stream().map(NotificationBusinessType::getCode).toList();
-        assertEquals(7, codes.size());
+        assertEquals(5, codes.size());
         assertTrue(codes.contains("device_offline"));
         assertTrue(codes.contains("device_line_abnormal"));
         assertTrue(codes.contains("device_recovered"));
-        assertTrue(codes.contains("device_cpu_high"));
-        assertTrue(codes.contains("device_mem_high"));
         assertTrue(codes.contains("stock_low"));
         assertTrue(codes.contains("order_dispatch"));
         assertFalse(codes.contains("gateway_offline"));

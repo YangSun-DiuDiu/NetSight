@@ -62,8 +62,8 @@ class AlertPushServiceTest {
 
     @Test
     void unknownAlertnamePassesThroughUnchanged() {
-        // 收敛后 CPU/内存等告警名不再映射：原样入库，由 EventCenter 判定只入库不发送
-        assertEquals("CPU使用率过高", pushAlert("CPU使用率过高", "firing"));
+        // 非 v6 保留映射的未知 alertname 原样入库，由 EventCenter 守卫只入库不发送
+        assertEquals("自定义未知告警X", pushAlert("自定义未知告警X", "firing"));
     }
 
     @Test

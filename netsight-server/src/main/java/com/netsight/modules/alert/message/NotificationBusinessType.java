@@ -14,8 +14,6 @@ public enum NotificationBusinessType {
     DEVICE_OFFLINE("device_offline", "设备离线", "tpl_device_offline", true),
     DEVICE_LINE_ABNORMAL("device_line_abnormal", "链路异常", "tpl_device_line", true),
     DEVICE_RECOVERED("device_recovered", "故障恢复", "tpl_device_recovered", true),
-    DEVICE_CPU_HIGH("device_cpu_high", "CPU过高", "tpl_device_cpu_high", true),
-    DEVICE_MEM_HIGH("device_mem_high", "内存过高", "tpl_device_mem_high", true),
     STOCK_LOW("stock_low", "库存预警", "tpl_stock_low", true),
     ORDER_DISPATCH("order_dispatch", "工单派发", "tpl_order_dispatch", true),
     GATEWAY_OFFLINE("gateway_offline", "网关离线", null, false),

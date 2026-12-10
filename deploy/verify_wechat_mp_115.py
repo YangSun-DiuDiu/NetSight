@@ -34,8 +34,6 @@ EXPECTED_TEMPLATE_CODES = [
     "tpl_device_offline",
     "tpl_device_line",
     "tpl_device_recovered",
-    "tpl_device_cpu_high",
-    "tpl_device_mem_high",
     "tpl_order_dispatch",
     "tpl_stock_low",
     "tpl_manual",
@@ -151,23 +149,23 @@ def main() -> int:
         else:
             add(results, "3. 模板43描述符JSON", "FAIL", "模板43不存在或字段不足")
 
-        # 4. 7 条新模板是否存在且默认停用
+        # 4. 5 条新模板是否存在且默认停用
         rows = c.mysql(
             "SELECT template_code, enabled, channel_id, LENGTH(content) FROM notification_template "
             "WHERE tenant_id=7 AND channel_id=7 AND template_code IN ("
-            "'tpl_device_line','tpl_device_recovered','tpl_device_cpu_high','tpl_device_mem_high',"
+            "'tpl_device_line','tpl_device_recovered',"
             "'tpl_order_dispatch','tpl_stock_low','tpl_manual') ORDER BY template_code;"
         )
         got_codes = {r[0] for r in rows}
         expected_new = set(EXPECTED_TEMPLATE_CODES) - {"tpl_device_offline"}
         disabled_ok = all(r[1] == "0" for r in rows)
         if expected_new == got_codes and disabled_ok:
-            add(results, "4. 7条新模板已建且停用", "PASS", f"codes={sorted(got_codes)}")
+            add(results, "4. 5条新模板已建且停用", "PASS", f"codes={sorted(got_codes)}")
         else:
-            add(results, "4. 7条新模板已建且停用", "FAIL",
+            add(results, "4. 5条新模板已建且停用", "FAIL",
                 f"缺少={sorted(expected_new - got_codes)}; enabled={[(r[0], r[1]) for r in rows]}")
 
-        # 5. 全部 8 类模板编码齐备
+        # 5. 全部 6 类模板编码齐备
         rows = c.mysql(
             "SELECT DISTINCT template_code FROM notification_template "
             "WHERE tenant_id=7 AND channel_type='wechat' AND template_code IN ("
@@ -175,9 +173,9 @@ def main() -> int:
         )
         codes = {r[0] for r in rows}
         if set(EXPECTED_TEMPLATE_CODES) == codes:
-            add(results, "5. 8类微信模板编码齐备", "PASS", ",".join(sorted(codes)))
+            add(results, "5. 6类微信模板编码齐备", "PASS", ",".join(sorted(codes)))
         else:
-            add(results, "5. 8类微信模板编码齐备", "FAIL", f"缺少={sorted(set(EXPECTED_TEMPLATE_CODES) - codes)}")
+            add(results, "5. 6类微信模板编码齐备", "FAIL", f"缺少={sorted(set(EXPECTED_TEMPLATE_CODES) - codes)}")
 
         # 6. 微信通道实例关键配置（不输出 AppSecret）
         rows = c.mysql(

@@ -213,6 +213,41 @@ class WorkOrderServiceTest {
     }
 
     @Test
+    void legacyUnquotedStrategyStillResolvesCandidates() {
+        // 115 现网 rid1 历史格式 {type: fixed, contactIds: [1]}（键名无引号），
+        // 旧私有正则要求带引号键名导致候选人为空、D7 自动指派失效
+        EventRecord event = new EventRecord();
+        event.setTenantId(1L);
+        event.setEventType("device_offline");
+
+        NotificationRule rule = new NotificationRule();
+        rule.setTenantId(1L);
+        rule.setEventType("device_offline");
+        rule.setEnabled(1);
+        rule.setReceiverStrategyJson("{type: fixed, contactIds: [1]}");
+        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
+
+        NotificationContact contact = new NotificationContact();
+        contact.setId(1L);
+        contact.setTenantId(1L);
+        contact.setMobile("18667800006");
+        contact.setStatus(1);
+        when(contactMapper.selectOne(any())).thenReturn(contact);
+
+        Repairer repairer = new Repairer();
+        repairer.setId(5L);
+        repairer.setTenantId(1L);
+        repairer.setName("张师傅");
+        repairer.setPhone("18667800006");
+        repairer.setStatus(1);
+        when(repairerMapper.selectOne(any())).thenReturn(repairer);
+
+        List<Repairer> result = service.collectCandidateRepairers(event);
+        assertEquals(1, result.size());
+        assertEquals(5L, result.get(0).getId());
+    }
+
+    @Test
     void completeSubmitsAcceptanceKeepsPendingAndPersistsPhotos() {
         WorkOrder order = new WorkOrder();
         order.setId(366L);

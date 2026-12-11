@@ -287,10 +287,18 @@ export default {
       }).catch(() => {})
     },
     contactIds(json) {
+      const raw = json || ''
       try {
-        const obj = JSON.parse(json || '{}')
-        return obj.contactIds || []
-      } catch (e) { return [] }
+        const obj = JSON.parse(raw)
+        if (Array.isArray(obj.contactIds)) return obj.contactIds
+      } catch (e) { /* 历史非标准格式（键名无引号）走正则兼容 */ }
+      // 兼容历史脏数据，如 {type: fixed, contactIds: [1]}
+      const m = raw.match(/"?contactIds"?\s*:\s*\[([^\]]*)]/)
+      if (!m) return []
+      return m[1].split(',')
+        .map(s => s.trim().replace(/^["']|["']$/g, ''))
+        .filter(s => /^\d+$/.test(s))
+        .map(Number)
     },
     contactIdsText(json) {
       const ids = this.contactIds(json)

@@ -2,8 +2,6 @@ package com.netsight.modules.alert.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 import com.netsight.common.core.PageResult;
 import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
@@ -19,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
-import java.util.Map;
 
 /**
  * 通知路由规则服务（自动发送策略）
@@ -33,7 +30,6 @@ public class NotificationRuleService {
 
     private final NotificationRuleMapper ruleMapper;
     private final NotificationTemplateMapper templateMapper;
-    private final ObjectMapper objectMapper;
 
     /**
      * 分页查询规则（租户隔离）
@@ -114,36 +110,17 @@ public class NotificationRuleService {
     }
 
     /**
-     * 解析接收人策略 JSON → 通知联系人 ID 列表（新格式 {"type":"fixed","contactIds":[1,2]}）
+     * 解析接收人策略 → 通知联系人 ID 列表。
+     * 新格式严格 JSON：{"type":"fixed","contactIds":[1,2]}；
+     * 兼容历史非标准格式 {type: fixed, contactIds: [1]}（键名无引号），
+     * 统一委托 {@link NotificationStrategyParser} 宽松提取，避免解析失败被吞成空接收人。
      * 发送时按 contactIds 查联系人，再按通道分别解析 mobile/openid。
      */
     public List<Long> parseContactIds(NotificationRule rule) {
-        if (!StringUtils.hasText(rule.getReceiverStrategyJson())) {
+        if (rule == null || !StringUtils.hasText(rule.getReceiverStrategyJson())) {
             return List.of();
         }
-        try {
-            Map<String, Object> strategy = objectMapper.readValue(rule.getReceiverStrategyJson(),
-                    new TypeReference<>() {
-                    });
-            Object ids = strategy.get("contactIds");
-            if (ids instanceof List<?> list) {
-                List<Long> result = new java.util.ArrayList<>();
-                for (Object o : list) {
-                    if (o instanceof Number n) {
-                        result.add(n.longValue());
-                    } else {
-                        try {
-                            result.add(Long.valueOf(String.valueOf(o)));
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-                return result;
-            }
-            return List.of();
-        } catch (Exception e) {
-            return List.of();
-        }
+        return NotificationStrategyParser.parseContactIds(rule.getReceiverStrategyJson());
     }
 
     /** v6 仅允许设备离线事件规则。 */

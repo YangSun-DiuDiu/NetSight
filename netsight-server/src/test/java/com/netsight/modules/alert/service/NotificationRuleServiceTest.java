@@ -15,7 +15,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
@@ -40,7 +39,7 @@ class NotificationRuleServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new NotificationRuleService(ruleMapper, templateMapper, new ObjectMapper());
+        service = new NotificationRuleService(ruleMapper, templateMapper);
         loginAs(7L, false);
     }
 
@@ -262,6 +261,33 @@ class NotificationRuleServiceTest {
         assertEquals(34L, captor.getValue().getTenantId());
         verify(templateMapper).selectByIdIgnoreTenant(9L, 34L);
         verify(templateMapper, never()).selectByIdIgnoreTenant(9L, 7L);
+    }
+
+    @Test
+    void parseContactIdsAcceptsCanonicalJson() {
+        NotificationRule rule = rule(9L);
+        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15,16,17]}");
+
+        assertEquals(List.of(15L, 16L, 17L), service.parseContactIds(rule));
+    }
+
+    @Test
+    void parseContactIdsAcceptsLegacyUnquotedStrategy() {
+        // 115 现网 rid1/rid7 历史格式：键名无引号，旧 Jackson 解析吞异常返回空列表导致无人可发
+        NotificationRule rule = rule(9L);
+        rule.setReceiverStrategyJson("{type: fixed, contactIds: [1]}");
+
+        assertEquals(List.of(1L), service.parseContactIds(rule));
+    }
+
+    @Test
+    void parseContactIdsReturnsEmptyForBlankStrategy() {
+        NotificationRule rule = rule(9L);
+        rule.setReceiverStrategyJson(null);
+        assertEquals(List.of(), service.parseContactIds(rule));
+
+        rule.setReceiverStrategyJson("   ");
+        assertEquals(List.of(), service.parseContactIds(rule));
     }
 
     private void loginAs(Long tenantId, boolean superAdmin) {

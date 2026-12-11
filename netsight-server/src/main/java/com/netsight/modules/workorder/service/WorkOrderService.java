@@ -12,6 +12,7 @@ import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.entity.NotificationRule;
 import com.netsight.modules.alert.mapper.NotificationContactMapper;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
+import com.netsight.modules.alert.service.NotificationStrategyParser;
 import com.netsight.modules.system.entity.SysUser;
 import com.netsight.modules.system.mapper.SysUserMapper;
 import com.netsight.modules.workorder.constant.WorkOrderStatus;
@@ -344,7 +345,7 @@ public class WorkOrderService {
                 .eq(NotificationRule::getEnabled, 1)
                 .orderByAsc(NotificationRule::getId));
         for (NotificationRule rule : rules) {
-            for (Long contactId : parseContactIds(rule.getReceiverStrategyJson())) {
+            for (Long contactId : NotificationStrategyParser.parseContactIds(rule.getReceiverStrategyJson())) {
                 NotificationContact contact = contactMapper.selectOne(new LambdaQueryWrapper<NotificationContact>()
                         .eq(NotificationContact::getTenantId, event.getTenantId())
                         .eq(NotificationContact::getId, contactId)
@@ -391,30 +392,6 @@ public class WorkOrderService {
             index = 0;
         }
         return candidates.get((int) index);
-    }
-
-    /**
-     * 从接收人策略 JSON 中提取 contactIds。
-     * 用正则而非 JSON 解析，是为兼容历史脏数据（如 {type: fixed, contactIds: [2]} 缺引号）——
-     * 这类脏数据不匹配带引号的键名，直接按"无接收人"处理，避免反序列化异常打断建单。
-     */
-    private List<Long> parseContactIds(String json) {
-        List<Long> ids = new java.util.ArrayList<>();
-        if (!StringUtils.hasText(json)) {
-            return ids;
-        }
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("\"contactIds\"\\s*:\\s*\\[([^\\]]*)]")
-                .matcher(json);
-        if (matcher.find()) {
-            for (String part : matcher.group(1).split(",")) {
-                String trimmed = part.trim();
-                if (trimmed.matches("\\d+")) {
-                    ids.add(Long.valueOf(trimmed));
-                }
-            }
-        }
-        return ids;
     }
 
     /**

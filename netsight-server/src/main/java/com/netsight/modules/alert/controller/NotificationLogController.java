@@ -24,7 +24,9 @@ public class NotificationLogController {
     private final NotificationLogService logService;
 
     /**
-     * 发送日志分页查询
+     * 发送日志分页查询。
+     *
+     * @param eventType 业务/事件类型关键字（同时模糊匹配 biz_type 与历史 event_type 列）
      */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:log:list')")
     @GetMapping("/list")

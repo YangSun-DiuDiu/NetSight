@@ -297,6 +297,11 @@ public class MessageDispatchService {
         NotificationLog logEntry = new NotificationLog();
         logEntry.setTenantId(ctx.getTenantId());
         logEntry.setBizType(ctx.getBizType());
+        // 事件/规则快照：事件驱动链路透传，登录验证码/人工派单等链路为 null（与历史日志口径一致）
+        logEntry.setEventId(ctx.getEventId());
+        logEntry.setEventType(ctx.getEventType());
+        logEntry.setRuleId(ctx.getRuleId());
+        logEntry.setRuleName(ctx.getRuleName());
         logEntry.setChannelType(channelType);
         logEntry.setChannelId(channelId);
         logEntry.setBizId(ctx.getBizId());

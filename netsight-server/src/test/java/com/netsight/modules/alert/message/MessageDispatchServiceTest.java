@@ -346,6 +346,57 @@ class MessageDispatchServiceTest {
         assertEquals("核心交换机-1F", vars.get("deviceName"));
     }
 
+    @Test
+    void dispatchWithTemplatePersistsEventAndRuleSnapshotOnLog() {
+        // T21 冒烟修复：事件驱动链路必须把事件ID/原始事件类型/命中规则快照写入发送日志（spec §3.4）
+        NotificationTemplate tpl = smsTemplate();
+        tpl.setChannelId(100L);
+        when(notifyChannelService.resolveChannels(List.of(100L), TENANT_ID))
+                .thenReturn(List.of(channel(100L, "sms")));
+        when(rendererRegistry.resolve(any(NotificationTemplate.class))).thenReturn(new SmsMessageRenderer());
+        when(channelRegistry.get("sms")).thenReturn(smsSender);
+        when(contactService.resolveReceiversByChannel(anyList(), eq("sms"), any()))
+                .thenReturn(List.of("19900000009"));
+        when(smsSender.send(any(SendRequest.class))).thenReturn(
+                SendResult.builder().success(true).costTime(2L).build());
+
+        MessageContext c = MessageContext.builder(BIZ, TENANT_ID, "biz-snap-1")
+                .eventId(88L)
+                .eventType("gateway_offline")
+                .ruleId(7L)
+                .ruleName("离线告警")
+                .put("device_name", "核心交换机-1F")
+                .put("device_ip", "192.168.1.1")
+                .put("time", "2026-12-11 09:00:00")
+                .build();
+
+        List<NotificationLog> logs = service.dispatchWithTemplate(c, tpl, contacts());
+
+        assertEquals(1, logs.size());
+        NotificationLog log = logs.get(0);
+        assertEquals(88L, log.getEventId());
+        assertEquals("gateway_offline", log.getEventType());
+        assertEquals(7L, log.getRuleId());
+        assertEquals("离线告警", log.getRuleName());
+        assertEquals(BIZ, log.getBizType());
+    }
+
+    @Test
+    void dispatchDirectWithoutEventSnapshotLeavesSnapshotNull() {
+        // 登录验证码等非事件链路：无事件/规则快照，字段保持 null（不伪造）
+        when(templateMapper.selectBoundTemplate(TENANT_ID, LOGIN_BIZ)).thenReturn(null);
+
+        List<NotificationLog> logs = service.dispatchDirect(loginCtx(), List.of("13800138000"));
+
+        assertEquals(1, logs.size());
+        NotificationLog log = logs.get(0);
+        assertEquals(null, log.getEventId());
+        assertEquals(null, log.getEventType());
+        assertEquals(null, log.getRuleId());
+        assertEquals(null, log.getRuleName());
+        assertEquals(LOGIN_BIZ, log.getBizType());
+    }
+
     // ---------- 测试数据构造 ----------
 
     private MessageContext ctx() {

@@ -22,6 +22,18 @@ public class MessageContext {
     /** 业务ID（去重/追溯） */
     private final String bizId;
 
+    /** 事件中心事件ID快照（仅事件驱动链路有值，登录验证码/人工派单等为 null） */
+    private final Long eventId;
+
+    /** 原始事件类型快照（事件表 event_type 原值，如 gateway_offline；bizType 为归一化后的业务类型） */
+    private final String eventType;
+
+    /** 命中的通知规则ID快照（仅事件驱动且命中规则时有值） */
+    private final Long ruleId;
+
+    /** 命中的通知规则名称快照 */
+    private final String ruleName;
+
     /** 标题（渲染前业务侧给出的标题，可被模板标题覆盖） */
     private final String title;
 
@@ -41,6 +53,10 @@ public class MessageContext {
         this.bizType = b.bizType;
         this.tenantId = b.tenantId;
         this.bizId = b.bizId;
+        this.eventId = b.eventId;
+        this.eventType = b.eventType;
+        this.ruleId = b.ruleId;
+        this.ruleName = b.ruleName;
         this.title = b.title == null ? "" : b.title;
         this.severity = b.severity == null ? "" : b.severity;
         this.jumpUrl = b.jumpUrl == null ? "" : b.jumpUrl;
@@ -67,6 +83,10 @@ public class MessageContext {
         private final String bizType;
         private final Long tenantId;
         private final String bizId;
+        private Long eventId;
+        private String eventType;
+        private Long ruleId;
+        private String ruleName;
         private String title = "";
         private String severity = "";
         private String jumpUrl = "";
@@ -77,6 +97,30 @@ public class MessageContext {
             this.bizType = bizType;
             this.tenantId = tenantId;
             this.bizId = bizId;
+        }
+
+        /** 事件中心事件ID快照（事件驱动链路）。 */
+        public Builder eventId(Long eventId) {
+            this.eventId = eventId;
+            return this;
+        }
+
+        /** 原始事件类型快照（事件表 event_type 原值）。 */
+        public Builder eventType(String eventType) {
+            this.eventType = eventType;
+            return this;
+        }
+
+        /** 命中规则ID快照。 */
+        public Builder ruleId(Long ruleId) {
+            this.ruleId = ruleId;
+            return this;
+        }
+
+        /** 命中规则名称快照。 */
+        public Builder ruleName(String ruleName) {
+            this.ruleName = ruleName;
+            return this;
         }
 
         public Builder title(String title) {

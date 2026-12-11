@@ -187,7 +187,7 @@ public class EventCenterService {
             NotificationRule rule = matched.get(0);
 
             // 3. 先校验规则绑定模板（失效则落失败日志，不写去重键，便于管理员修复后重试）
-            MessageContext ctx = buildMessageContext(event, bizType);
+            MessageContext ctx = buildMessageContext(event, bizType, rule);
             NotificationTemplate template = rule.getTemplateId() == null ? null
                     : templateMapper.selectByIdIgnoreTenant(rule.getTemplateId(), event.getTenantId()); // R12 两参
             if (!isUsableBoundTemplate(template, event.getTenantId())) {
@@ -287,9 +287,14 @@ public class EventCenterService {
     /**
      * 组装统一消息上下文（设备类事件上下文）：变量只写 snake_case，labels_json 合并保留；
      * 不设 jumpUrl——跳转行为仍由模板行/通道 config 决定，避免 H5 路径口径漂移。
+     * 同时透传事件ID/原始事件类型/命中规则快照，供发送日志落库审计（spec §3.4）。
      */
-    private MessageContext buildMessageContext(EventRecord event, String bizType) {
+    private MessageContext buildMessageContext(EventRecord event, String bizType, NotificationRule rule) {
         MessageContext.Builder builder = MessageContext.builder(bizType, event.getTenantId(), event.getBizId())
+                .eventId(event.getId())
+                .eventType(event.getEventType())
+                .ruleId(rule == null ? null : rule.getId())
+                .ruleName(rule == null ? null : rule.getRuleName())
                 .title(nullToEmpty(event.getContent()))
                 .severity(nullToEmpty(event.getSeverity()));
         Map<String, Object> vars = buildVars(event);

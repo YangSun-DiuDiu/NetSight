@@ -2,8 +2,8 @@
   <div class="app-container">
     <!-- 搜索区 -->
     <el-form :model="queryParams" ref="queryForm" :inline="true" v-show="showSearch">
-      <el-form-item label="事件类型" prop="eventType">
-        <el-input v-model="queryParams.eventType" placeholder="事件类型" clearable size="small" style="width: 160px" @keyup.enter.native="handleQuery" />
+      <el-form-item label="业务类型" prop="eventType">
+        <el-input v-model="queryParams.eventType" placeholder="业务/事件类型" clearable size="small" style="width: 160px" @keyup.enter.native="handleQuery" />
       </el-form-item>
       <el-form-item label="通道" prop="channelType">
         <el-select v-model="queryParams.channelType" placeholder="通知通道" clearable size="small" style="width: 140px">
@@ -54,7 +54,11 @@
       <el-table-column label="事件ID" prop="eventId" width="70" align="center">
         <template slot-scope="scope">{{ scope.row.eventId || '-' }}</template>
       </el-table-column>
-      <el-table-column label="事件类型" prop="eventType" width="130"  align="center"/>
+      <el-table-column label="业务类型" width="140" align="center">
+        <template slot-scope="scope">
+          <el-tag size="mini" :type="bizTagType(scope.row.bizType || scope.row.eventType)">{{ bizTypeText(scope.row) }}</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
         <template slot-scope="scope">
           <div class="tenant-cell">
@@ -66,7 +70,7 @@
       <el-table-column label="匹配规则" prop="ruleName" min-width="130" show-overflow-tooltip align="center">
         <template slot-scope="scope">{{ scope.row.ruleName || '-' }}</template>
       </el-table-column>
-      <el-table-column label="通道" width="90" align="center">
+      <el-table-column label="通道" min-width="140" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="channelTagType(scope.row.channelType)">{{ channelTypeName(scope.row.channelType) }}</el-tag>
         </template>
@@ -122,7 +126,21 @@ export default {
         { value: 'aliyun_sms', label: '阿里云短信' },
         { value: 'wechat', label: '微信公众号' },
         { value: 'pushplus', label: 'PushPlus 推送' }
-      ]
+      ],
+      // v6 业务类型（biz_type）与历史事件类型（event_type）中文映射；
+      // 新日志写 biz_type，历史日志写 event_type，列展示时 biz_type 优先、event_type 兜底。
+      bizTypeOptions: {
+        device_offline: '设备离线',
+        gateway_offline: '网关离线',
+        order_dispatch: '工单派单',
+        login_code: '登录验证码',
+        device_recovered: '设备恢复(旧)',
+        device_line_abnormal: '外线异常(旧)',
+        inspection_dispatch: '点检派单(旧)',
+        manual_notify: '手动通知(旧)',
+        manual_test: '手动测试(旧)',
+        stock_low: '库存不足(旧)'
+      }
     }
   },
   created() {
@@ -152,11 +170,23 @@ export default {
         return String(arr)
       } catch (e) { return json }
     },
+    bizTypeText(row) {
+      const code = row.bizType || row.eventType
+      if (!code) return '-'
+      return this.bizTypeOptions[code] || code
+    },
+    bizTagType(code) {
+      if (code === 'device_offline' || code === 'gateway_offline') return 'danger'
+      if (code === 'order_dispatch' || code === 'inspection_dispatch') return 'warning'
+      if (code === 'login_code') return 'success'
+      return 'info'
+    },
     channelTypeName(t) {
       const o = this.channelTypeOptions.find(x => x.value === t)
       if (o) return o.label
-      // 已下线渠道的历史日志：显示中文名而非原始码
+      // 已下线渠道的历史日志：显示中文名而非原始码（sms 为旧通用短信通道，现网历史行约 1460 条）
       const legacy = {
+        sms: '短信（旧通用）(已停用)',
         tencent_sms: '腾讯云短信(已停用)', dingtalk: '钉钉(已停用)',
         wechat_work: '企业微信群(已停用)', wechat_app: '企业微信应用(已停用)',
         feishu: '飞书(已停用)', serverchan: 'Server酱(已停用)',

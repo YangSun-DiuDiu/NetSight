@@ -25,12 +25,18 @@ public class NotificationLogService {
     private final NotificationLogMapper logMapper;
 
     /**
-     * 分页查询发送日志（租户隔离）
+     * 分页查询发送日志（租户隔离）。
+     * <p>eventType 参数同时匹配 v6 业务类型列 biz_type 与历史事件类型列 event_type：
+     * v6 新日志只写 biz_type（event_type 为 NULL），历史日志只写 event_type（biz_type 多为 NULL），
+     * 两列 OR 模糊匹配保证两代数据都能按业务/事件类型筛出。
      */
     public PageResult<NotificationLog> pageLog(long pageNum, long pageSize, String eventType, String channelType, Integer success, Long tenantId) {
         Page<NotificationLog> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationLog> wrapper = new LambdaQueryWrapper<NotificationLog>()
-                .like(StringUtils.hasText(eventType), NotificationLog::getEventType, eventType)
+                .and(StringUtils.hasText(eventType), w -> w
+                        .like(NotificationLog::getBizType, eventType)
+                        .or()
+                        .like(NotificationLog::getEventType, eventType))
                 .eq(StringUtils.hasText(channelType), NotificationLog::getChannelType, channelType)
                 .eq(success != null, NotificationLog::getSuccess, success);
         if (!SecurityUtils.isSuperAdmin()) {

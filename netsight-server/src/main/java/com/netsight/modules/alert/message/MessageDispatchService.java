@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
@@ -52,6 +53,13 @@ public class MessageDispatchService {
     /** 失败重试间隔（ms），逗号分隔，如 1000,2000,3000；解析失败回退默认间隔。 */
     @Value("${netsight.alert.retry-intervals:1000,2000,3000}")
     private String retryIntervals;
+
+    /**
+     * 未触达任何通道的失败日志占位 channel_type。
+     * notification_log.channel_type 为 NOT NULL 且无默认值，缺模板/通道解析失败等场景
+     * 没有真实通道可写，用 "none" 占位保证 INSERT 成功；前端日志页展示为"未绑定渠道"。
+     */
+    private static final String CHANNEL_TYPE_NONE = "none";
 
     /**
      * 按业务类型派发：取该租户该业务绑定渠道实例的唯一启用模板行，单次发送。
@@ -302,7 +310,8 @@ public class MessageDispatchService {
         logEntry.setEventType(ctx.getEventType());
         logEntry.setRuleId(ctx.getRuleId());
         logEntry.setRuleName(ctx.getRuleName());
-        logEntry.setChannelType(channelType);
+        // 缺模板/通道未绑定等场景 channelType 为 null，而表列 NOT NULL 无默认值，统一兜底为 none
+        logEntry.setChannelType(StringUtils.hasText(channelType) ? channelType : CHANNEL_TYPE_NONE);
         logEntry.setChannelId(channelId);
         logEntry.setBizId(ctx.getBizId());
         return logEntry;

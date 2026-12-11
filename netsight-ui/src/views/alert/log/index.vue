@@ -125,7 +125,8 @@ export default {
       channelTypeOptions: [
         { value: 'aliyun_sms', label: '阿里云短信' },
         { value: 'wechat', label: '微信公众号' },
-        { value: 'pushplus', label: 'PushPlus 推送' }
+        { value: 'pushplus', label: 'PushPlus 推送' },
+        { value: 'none', label: '未绑定渠道' }
       ],
       // v6 业务类型（biz_type）与历史事件类型（event_type）中文映射；
       // 新日志写 biz_type，历史日志写 event_type，列展示时 biz_type 优先、event_type 兜底。

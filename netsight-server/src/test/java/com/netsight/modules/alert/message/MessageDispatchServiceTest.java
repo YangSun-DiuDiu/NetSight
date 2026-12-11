@@ -139,6 +139,8 @@ class MessageDispatchServiceTest {
         assertEquals(1, logs.size());
         assertEquals(0, logs.get(0).getSuccess());
         assertTrue(logs.get(0).getErrorMsg().contains("缺模板"));
+        // channel_type 列 NOT NULL 无默认值：缺模板失败日志必须落 "none" 占位，不能为 null 导致 INSERT 失败
+        assertEquals("none", logs.get(0).getChannelType());
         verify(notifyChannelService, never()).resolveChannels(anyList(), eq(TENANT_ID));
         verify(channelRegistry, never()).get(anyString());
         verify(smsSender, never()).send(any(SendRequest.class));

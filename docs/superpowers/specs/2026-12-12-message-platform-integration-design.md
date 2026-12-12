@@ -2,7 +2,7 @@
 
 - 文档日期：2026-12-12
 - 分支：`feature/wechat-mp-full-support`
-- 文档状态：**边界与决策已确认，待评审；平台 API 字段在 P0 阶段按正式文档一次性对齐**
+- 文档状态：**评审问题已全部确认（D11–D15），方案定稿；平台 API 字段在 P0 阶段按正式文档一次性对齐**
 - 取代关系：取代 `2026-12-11-message-center-austin-design.md`（基于 austin 自建中台方案）。`mc-server` 工程作为历史资产保留，不再演进。
 
 ---
@@ -12,7 +12,7 @@
 | 编号 | 决策点 | 结论 |
 |---|---|---|
 | **D1** | 消息发送能力归属 | 由用户自建的**外部消息平台**提供。NetSight 不做中台、不移植 austin、不再推进 mc-server。 |
-| **D2** | 租户模型 | NetSight 保留完整多租户；平台无租户概念。`tenantId` 只随报文透传用于平台日志溯源，**不参与模板选择、渠道选择、权限判断**。 |
+| **D2** | 租户模型 | NetSight 保留完整多租户；平台无租户概念。`tenantId` 随报文透传用于平台日志溯源，**不参与模板选择、渠道选择、权限判断**；唯一例外是 PushPlus 租户级场景码拼接（D13），渠道本身仍由全局场景决定。 |
 | **D3** | 路由依据 | 平台唯一路由依据是全局 `sceneCode`；NetSight 只负责选 `sceneCode`、组装变量、给出接收人。 |
 | **D4** | 渠道模型 | 单场景单渠道，`sceneCode` 隐含渠道，NetSight **不再传 channelId**。 |
 | **D5** | 登录验证码 | 走平台，NetSight 不再直连短信供应商。 |
@@ -21,6 +21,11 @@
 | **D8** | 微信 OAuth 例外 | appid/appSecret 加密存 `sys_config`，**仅用于网页授权换 openid**，不用于任何推送；推送凭证仍全部在平台。 |
 | **D9** | 旧表处置 | 本次迁移不删、不改名 `notification_template` / `notify_channel`，保留一个版本用于回滚；清理脚本单独发版执行。 |
 | **D10** | 送达状态 | NetSight 只记录"平台受理结果"。v1 不轮询平台状态、不接收送达回调；最终送达以平台为准。 |
+| **D11** | 租户能否选择场景（2026-12-12 评审确认） | **不能**。规则页不提供场景/渠道选择控件；`sceneCode` 由 NetSight 全局配置按 `bizType` 统一解析，租户侧无任何选择入口。规则只保留接收人策略与启停。PushPlus 的租户级场景码（D13）是同一全局规则的占位解析，不是租户自选。 |
+| **D12** | 工单派单场景（评审确认） | 走全局默认场景配置 `default-scenes.order_dispatch`，不查租户规则。 |
+| **D13** | PushPlus 多租户（评审确认） | **一租户一场景**：场景码用 `{tenantId}` 占位符，发送时由 `SceneResolver` 解析为 `netsight.<biz>.pushplus.t{tenantId}`；平台侧按租户配置独立实例。 |
+| **D14** | 日志粒度（评审确认） | 一接收人一行。 |
+| **D15** | 微信授权配置页（评审确认） | 放在"系统设置"下，仅超管可见。 |
 
 ---
 
@@ -30,7 +35,7 @@
 业务触发（设备离线 / 工单派单 / 登录验证码）
   → NotificationFacade（沿用类名 MessageDispatchService）
       ├─ 接收人解析（NotificationContactService，按租户）
-      ├─ 场景选择（规则上的 sceneCode，或 bizType 默认场景）
+      ├─ 场景解析（SceneResolver：全局配置按 bizType 解析，租户不可选）
       ├─ 变量组装与必填校验（SceneCatalog，snake_case）
   → MessagePlatformClient（全项目唯一发送出口）
       ├─ 鉴权头、超时、短退避重试
@@ -62,14 +67,14 @@
 | 类 | 现状 | 本次处理 | 假设 |
 |---|---|---|---|
 | `MessageDispatchService` | 模板解析 → 渲染 → 渠道发送 → 写日志 | 保留类名，重写内部；方法改为 `dispatch(ctx, sceneCode, contacts)` / `dispatchDirect(ctx, sceneCode, receivers)` | 允许改方法签名（模板对象消失，签名无法原样保留）；3 个调用点各改 1–2 行 |
-| `EventCenterService` | 规则 → 模板校验 → 去重 → 派发 | 规则校验改为场景校验；去重逻辑原样保留 | 规则上新增 `scene_code`，不再读 `template_id` |
-| `WorkOrderNotifier` | `dispatchByBizType` | 改为按 bizType 取默认场景后 `dispatch` | 工单不绑定规则，用租户默认场景（可被 `notification_rule` 覆盖） |
-| `RealSmsCodeSender` | 优先模板派发，缺模板回落旧通道直连 | 只走平台；删除回落分支 | `MockSmsCodeSender` 在 dev/test 保持固定验证码，不调平台 |
+| `EventCenterService` | 规则 → 模板校验 → 去重 → 派发 | 删除模板校验；规则匹配后按 `bizType + tenantId` 经 `SceneResolver` 解析场景；24h 去重原样保留 | 规则不再绑定场景，`template_id` 仅保留用于回滚 |
+| `WorkOrderNotifier` | `dispatchByBizType` | 改为 `SceneResolver.resolve(ORDER_DISPATCH, tenantId)` 后 `dispatch` | 工单不查规则，走全局默认场景（D12） |
+| `RealSmsCodeSender` | 优先模板派发，缺模板回落旧通道直连 | 只走平台；场景由 `SceneResolver.resolve(LOGIN_CODE, 1L)` 解析；删除回落分支 | `MockSmsCodeSender` 在 dev/test 保持固定验证码，不调平台 |
 | `WechatOAuthService` | 依赖 `NotifyChannelService.requireOAuthChannel` 读 appid/secret | 改依赖 `WechatOAuthConfigService`（`sys_config` + `TokenCrypto`） | `channelId` 参数保留但传 null；绑定只依赖 appId |
 | `WechatBindingService` | `saveTicket(..., channelId)` | 不变，channelId 传 null | 绑定按 appId + openid 校验，不依赖渠道实例 |
 | `NotifyChannelService` | 渠道 CRUD + 解密 + 健康检查 + OAuth 通道解析 | **删除**（OAuth 解析逻辑迁到 `WechatOAuthConfigService`） | 渠道实例概念在 NetSight 消失 |
 | `NotificationTemplateService` / Controller / Entity / Mapper | 模板 CRUD | **删除** | 模板只在平台维护 |
-| `NotificationRuleService` | 规则 CRUD + `template_id` 校验 | 改造：校验 `scene_code` 存在且与 `event_type` 匹配 | 规则页场景下拉来自 `SceneCatalog` |
+| `NotificationRuleService` | 规则 CRUD + `template_id` 校验 | 改造：删除模板绑定校验；规则只校验接收人策略与启停；**不新增场景字段** | 规则页无场景选择控件（D11） |
 | `NotificationLogService` / Controller | 日志查询 | 改造：新增 sceneCode/platformMessageId/errorCode 筛选与列 | 历史行 `channel_type` 保留原值 |
 | `AlertPushService` / `AlertEventController` | webhook 接入与事件查询 | 不变 | 只改内部调用链 |
 | `NotificationContactService` | 联系人 + openid 绑定 + 按通道解析地址 | 保留；新增 `resolveByReceiveType` | 现有 `resolveReceiversByChannel` 在渠道代码删除后一并用新方法替代 |
@@ -178,15 +183,15 @@ NetSight 只区分三态：
 |---|---|---|---|---|
 | `netsight.device_offline.sms` | device_offline | MOBILE | `tenant_name` `device_name` `device_ip` `severity_text` `time` | `device_type` `location` `content` |
 | `netsight.device_offline.wechat` | device_offline | OPENID | 同 sms | 同 sms |
-| `netsight.device_offline.pushplus` | device_offline | NONE | 同 sms | 同 sms |
+| `netsight.device_offline.pushplus.t{tenantId}` | device_offline | NONE | 同 sms | 同 sms |
 | `netsight.order_dispatch.sms` | order_dispatch | MOBILE | `tenant_name` `order_no` `repairer_name` `fault_desc` `time` | `device_name` `device_ip` `device_type` `location` `content` |
 | `netsight.order_dispatch.wechat` | order_dispatch | OPENID | 同 sms | 同 sms |
-| `netsight.order_dispatch.pushplus` | order_dispatch | NONE | 同 sms | 同 sms |
+| `netsight.order_dispatch.pushplus.t{tenantId}` | order_dispatch | NONE | 同 sms | 同 sms |
 | `netsight.login_code.sms` | login_code | MOBILE | `code` `expire_minutes` | `phone_masked` |
 
 PushPlus 无接收人地址（平台按租户群组投递），`receiveType` 记为 `NONE`，`receiveValue` 传空串；这类场景 NetSight 只发一次，不按联系人循环。
 
-**PushPlus 的特殊处理**：PushPlus token 本身是租户凭证（现有 `sys_tenant.pushplus_token`），与"全局渠道"原则冲突。处理方式是平台侧按租户各配一个场景（`netsight.device_offline.pushplus.t34`），NetSight 在规则里选对应场景即可，机制不变、`tenantId` 仍不参与路由。这是本方案对"全局模板"的唯一例外，原因是 PushPlus 无法共享凭证。
+**PushPlus 的特殊处理（D13）**：PushPlus token 本身是租户凭证（现有 `sys_tenant.pushplus_token`），与"全局渠道"原则冲突。处理方式是平台侧按租户各配一个场景，场景码用占位符模式 `netsight.<biz>.pushplus.t{tenantId}`；`SceneResolver` 发送时把 `{tenantId}` 替换为消息所属租户，NetSight 不做租户路由、`tenantId` 只用于拼场景码和日志溯源。这是本方案对"全局模板"的唯一例外，原因是 PushPlus 无法共享凭证。
 
 ### 4.3 场景目录文件
 
@@ -200,6 +205,13 @@ scenes:
     required-vars: [tenant_name, device_name, device_ip, severity_text, time]
     optional-vars: [device_type, location, content]
     description: 设备离线短信通知
+  - code-pattern: netsight.device_offline.pushplus.t{tenantId}
+    biz-type: device_offline
+    receive-type: NONE
+    tenant-scoped: true
+    required-vars: [tenant_name, device_name, device_ip, severity_text, time]
+    optional-vars: [device_type, location, content]
+    description: 设备离线 PushPlus（一租户一场景）
   - code: netsight.login_code.sms
     biz-type: login_code
     receive-type: MOBILE
@@ -208,7 +220,7 @@ scenes:
     description: 登录验证码
 ```
 
-启动校验：`code` 唯一、`biz-type` 在白名单内、`receive-type` 合法、必填变量不为空。任一不满足则启动失败。
+`code` 为精确匹配；`code-pattern` 仅用于带 `{tenantId}` 占位符的租户级场景，由 `SceneResolver` 解析后再匹配。启动校验：`code`/`code-pattern` 至少有一个、同 bizType 下不允许重复定义、`receive-type` 合法、必填变量不为空。任一不满足则启动失败。
 
 ### 4.4 变量缺失处理
 
@@ -257,28 +269,14 @@ CREATE TABLE IF NOT EXISTS sys_config (
 | `wechat.oauth.app_secret` | 1 | 公众号 AppSecret（`TokenCrypto` 加密，仅 OAuth 换 openid） |
 | `wechat.oauth.public_base_url` | 0 | 授权回调外部基址，如 `https://api.netsightplus.cn/prod-api` |
 
-### 5.2 `notification_rule` 增加 `scene_code`
+### 5.2 `notification_rule` 不新增列（D11）
 
-```sql
-ALTER TABLE notification_rule
-  ADD COLUMN scene_code VARCHAR(64) NULL COMMENT '平台全局场景码（路由唯一依据）' AFTER event_type,
-  ADD INDEX idx_scene_code (scene_code);
-```
+租户不能选场景，规则表不再需要 `scene_code` 列，本次迁移**不改 `notification_rule` 结构**：
 
-回填（按规则原绑模板的渠道族映射，保住租户原有的渠道选择）：
-
-```sql
-UPDATE notification_rule r
-JOIN notification_template t ON t.id = r.template_id AND t.del_flag = 0
-SET r.scene_code = CASE t.channel_type
-    WHEN 'sms' THEN 'netsight.device_offline.sms'
-    WHEN 'wechat' THEN 'netsight.device_offline.wechat'
-    WHEN 'pushplus' THEN 'netsight.device_offline.pushplus'
-  END
-WHERE r.del_flag = 0 AND r.scene_code IS NULL;
-```
-
-`template_id` **保留不删**，用于回滚到旧 jar；代码不再读取。`channels_json` / `condition_json` 历史遗留列不动。
+- 规则只保留 `event_type`、`receiver_strategy_json`、`enabled` 等业务字段。
+- `template_id` **保留不删**，用于回滚到旧 jar；新代码不再读取。
+- `channels_json` / `condition_json` 历史遗留列不动。
+- 迁移后所有租户统一走全局默认场景（§8），原租户在模板/渠道上的选择不再生效；旧表保留期间可整包回滚。
 
 ### 5.3 `notification_log` 扩展
 
@@ -348,7 +346,8 @@ message/
 │   └── PlatformSendResult.java           # 内部结果：success/errorCode/platformMessageId/httpStatus/attempts/costMs/raw
 ├── scene/
 │   ├── SceneDefinition.java
-│   ├── SceneCatalog.java                 # 加载 YAML、按 code/bizType 查询、启动校验
+│   ├── SceneCatalog.java                 # 加载 YAML、按 code/pattern 查询、启动校验
+│   ├── SceneResolver.java                # bizType + tenantId → 具体 sceneCode（含 {tenantId} 替换）
 │   └── SceneVariables.java               # 必填校验 + 截断
 ├── dispatch/
 │   ├── PlatformMessageSender.java        # 单接收人：校验 → 调用 → 落日志
@@ -367,7 +366,7 @@ List<NotificationLog> dispatchDirect(MessageContext ctx, String sceneCode, List<
 NotificationLog recordFailure(MessageContext ctx, String errorMsg);
 ```
 
-内部流程：
+`sceneCode` 由调用方经 `SceneResolver` 解析后传入（事件中心、工单通知、登录发送三处统一）。内部流程：
 
 1. `SceneCatalog.require(sceneCode)`，不存在 → 一条 `LOCAL_SCENE_UNKNOWN` 失败日志。
 2. 解析接收人：`MOBILE` 取 `mobile`、`OPENID` 取 `wechatOpenid` 且 `wechatAppId` 与 `sys_config` 的 appid 一致、`NONE` 只发一次。
@@ -375,9 +374,15 @@ NotificationLog recordFailure(MessageContext ctx, String errorMsg);
 4. 逐个接收人调用 `PlatformMessageSender.send`，每个结果写一行日志。
 5. 返回日志列表；调用方按原有方式统计成功/失败。
 
-**`PlatformMessageSender`**：变量校验 → 生成 `dedupBizId` → `MessagePlatformClient.send` → 写日志。异常一律转成失败日志，不向上抛（保持现有"发送异常不影响业务"语义）。
+**`SceneCatalog`**：启动时读 YAML 建不可变索引（精确 `code` 与 `code-pattern` 两类）；提供 `require(code)`、`listByBizType(bizType)`、`matchPattern(concreteCode)`。
 
-**`SceneCatalog`**：启动时读 YAML 建不可变 Map；提供 `require(code)`、`listByBizType(bizType)`、`defaultScene(bizType)`。`defaultScene` 只用于工单派单这类无规则链路，取值来自 `netsight.message-platform.default-scenes` 配置。
+**`SceneResolver`**：
+
+- `resolve(String bizType, Long tenantId)`：读 `netsight.message-platform.default-scenes.<bizType>` 模板 → 替换 `{tenantId}` → 交 `SceneCatalog` 校验返回具体场景码与定义。
+- 模板未配置或场景目录无匹配 → 抛 `LOCAL_SCENE_UNKNOWN`，由调用方落失败日志，不发请求。
+- 租户不可选场景（D11）：本类是唯一的场景解析入口，业务代码不得自行拼场景码。
+
+**`PlatformMessageSender`**：变量校验 → 生成 `dedupBizId` → `MessagePlatformClient.send` → 写日志。异常一律转成失败日志，不向上抛（保持现有"发送异常不影响业务"语义）。
 
 **`HttpMessagePlatformClient`**：`RestClient` + `JdkClientHttpRequestFactory`（连接 1s、读 3s）。鉴权头名称/前缀可配。重试在客户端内部循环，记录 `attempts`。响应体解析与错误码映射集中在两个私有方法里。
 
@@ -385,12 +390,12 @@ NotificationLog recordFailure(MessageContext ctx, String errorMsg);
 
 | 类 | 改动 |
 |---|---|
-| `EventCenterService` | 删除 `NotificationTemplateMapper`、`isUsableBoundTemplate`；规则校验改为 `sceneCatalog.require(rule.getSceneCode())` 且场景 `bizType` 与事件归一化类型一致；派发改 `dispatch(ctx, sceneCode, contacts)`；24h 去重、状态回写、WebSocket 广播不变 |
-| `NotificationRuleService` | 新增/修改规则时校验 `sceneCode` 属于该 `eventType`；删除模板绑定校验 |
-| `NotificationRule` | 新增字段 `sceneCode`；`templateId` 标记 `@Deprecated` |
+| `EventCenterService` | 删除 `NotificationTemplateMapper`、`isUsableBoundTemplate`；规则匹配后用 `sceneResolver.resolve(BizTypeRegistry.DEVICE_OFFLINE, event.getTenantId())` 解析场景；派发改 `dispatch(ctx, sceneCode, contacts)`；24h 去重、状态回写、WebSocket 广播不变；规则上不再读任何场景字段 |
+| `NotificationRuleService` | 删除模板绑定校验与场景校验；新增/修改规则只校验接收人策略 JSON 合法、`eventType` 在白名单、启停状态；`templateId` 入参忽略（兼容旧前端提交，不报错） |
+| `NotificationRule` | **不新增字段**（D11）；`templateId` 标记 `@Deprecated` 仅为兼容旧数据 |
 | `NotificationLog` | 新增 `sceneCode`、`receiver`、`receiveType`、`platformMessageId`、`errorCode`、`httpStatus`、`requestJson`、`responseJson` |
-| `WorkOrderNotifier` | 取默认场景：先查租户 `order_dispatch` 启用规则的 `sceneCode`，没有则用 `default-scenes.order-dispatch` |
-| `RealSmsCodeSender` | 删除 `legacySend`、`NotifyChannelService`、`ChannelRegistry` 依赖；改为 `dispatchDirect(ctx, sceneCatalog.defaultScene(BizTypeRegistry.LOGIN_CODE), List.of(phone))`，场景码来自配置而非代码常量；失败仍清 Redis 验证码并抛业务异常 |
+| `WorkOrderNotifier` | 改为 `sceneResolver.resolve(BizTypeRegistry.ORDER_DISPATCH, order.getTenantId())`（D12），不再查租户规则 |
+| `RealSmsCodeSender` | 删除 `legacySend`、`NotifyChannelService`、`ChannelRegistry` 依赖；改为 `dispatchDirect(ctx, sceneResolver.resolve(BizTypeRegistry.LOGIN_CODE, 1L), List.of(phone))`，场景码来自配置而非代码常量；失败仍清 Redis 验证码并抛业务异常 |
 | `WechatOAuthService` | 依赖改为 `WechatOAuthConfigService`；删除 `channelId` 解析；其他流程（state、code 换 openid、ticket）不变 |
 | `WechatBindingService` | `channelId` 传 null；其余不变 |
 | `NotificationContactService` | 新增 `List<String> resolveByReceiveType(List<NotificationContact>, String receiveType, String appId)`；删除 `resolveReceiversByChannel` |
@@ -435,13 +440,13 @@ NotificationLog recordFailure(MessageContext ctx, String errorMsg);
 |---|---|
 | `views/alert/template`、`api/alert/template.js` | 删除 |
 | `views/alert/channel`、`api/alert/channel.js` | 删除 |
-| `views/alert/rule` | 模板选择器替换为"场景选择器"：按 `bizType` 分组，展示场景码、渠道、必填变量；保存前前端校验必选 |
+| `views/alert/rule` | **删除模板选择器，也不提供场景选择器（D11）**：表单只保留事件类型、接收人策略、启用开关；列表新增只读"全局场景"列，由后端按 `eventType` 经 `SceneResolver` 解析后返回（含租户级场景的占位说明）；保存时前端不提交 sceneCode/templateId |
 | `views/alert/log` | 列改为：时间、租户、场景、业务ID、接收人（掩码）、受理状态、平台消息ID、错误码、耗时、重试次数；筛选：租户、场景、状态、关键字；删除"通道"筛选 |
 | `views/alert/event` | 不变 |
 | `views/alert/contact` | 不变（openid 绑定仍在） |
-| 新增 `views/system/wechat-oauth` | 微信授权配置：AppID、AppSecret（掩码，留空不修改）、回调基址；仅超管可见 |
+| 新增 `views/system/wechat-oauth` | 微信授权配置（D15）：挂在"系统设置"菜单下，AppID、AppSecret（掩码，留空不修改）、回调基址；仅超管可见，非超管菜单与接口均不可见 |
 
-规则页场景列表接口：`GET /alert/rule/scenes?bizType=device_offline`，直接读 `SceneCatalog`，不查库。
+规则页只读场景接口：`GET /alert/rule/resolved-scene?eventType=device_offline&tenantId=34`，后端经 `SceneResolver` 返回具体场景码与渠道说明；不查库、不提供选择/保存。
 
 ---
 
@@ -462,17 +467,21 @@ netsight:
     retry-intervals-ms: ${MC_RETRY_INTERVALS:200,1000,3000}
     mock: ${MC_MOCK:false}
     scene-catalog: classpath:message-platform-scene-catalog.yml
+    # key 必须与 BizTypeRegistry 的 bizType 完全一致；值为场景码模板，支持 {tenantId} 占位符（D13）
     default-scenes:
-      order-dispatch: netsight.order_dispatch.sms
-      login-code: netsight.login_code.sms
+      device_offline: netsight.device_offline.sms
+      order_dispatch: netsight.order_dispatch.sms
+      login_code: netsight.login_code.sms
 ```
+
+> 若某业务全局走 PushPlus，把对应值改为 `netsight.<biz>.pushplus.t{tenantId}` 即可，无需改代码；切换渠道属于运维配置变更，需同步平台侧场景已创建。
 
 启动守卫（`MessagePlatformGuard`）：
 
 1. `prod` 且 `mock=true` → 启动失败。
 2. `enabled=true` 且 `base-url` 为空 → 启动失败（dev/test 且 `mock=true` 除外）。
 3. 场景目录重复码、非法 `receive-type`、空必填变量 → 启动失败。
-4. `default-scenes` 指向不存在的场景 → 启动失败。
+4. `default-scenes` 每个值经 `SceneResolver` 用占位租户 0 试解析，匹配不到目录定义 → 启动失败。
 
 `application-dev.yml` 显式 `mock: true`；`application-staging.yml` / prod 显式 `mock: false`，不依赖默认值。
 
@@ -497,9 +506,9 @@ netsight:
 | **P0 契约对齐** | 拿到平台 API 文档后，冻结：路径、鉴权、请求/响应字段、错误码、幂等能力、限流、是否有 OAuth 代理 | 产出一页字段对照表；确认平台幂等；确认无 OAuth 代理（走 D8） | — |
 | **P1 骨架 + MOCK** | 新包、场景目录、客户端接口/HTTP/MOCK、`MessageDispatchService` 重写、v1.6.0 迁移脚本、单测 | 本地 `mvn test` 全绿；dev `mock=true` 下三条链路端到端走通并落日志 | 代码未上线，无需回滚 |
 | **P2 后端切换** | 删除渠道/渲染/模板代码，改 3 个出口与 OAuth，规则/日志接口改造 | 单测全绿；本地启动无 Bean 缺失；jar 可启动 | 保留旧 jar + 旧表 |
-| **P3 前端改造** | 规则页场景选择、日志页新列、微信授权配置页、删两个页面与权限 | 本地构建通过，五页无 404 | 前端 dist 回滚 |
+| **P3 前端改造** | 规则页只读全局场景列（无选择器）、日志页新列、微信授权配置页、删两个页面与权限 | 本地构建通过，五页无 404 | 前端 dist 回滚 |
 | **P4 测试环境联调** | 115 部署：迁移 → 新 jar → dist；真实短信 1 条、真实微信 1 条、MOCK 1 条 | 三条链路日志正确；`notification_log` 有 scene/platformMessageId | 旧 jar + 旧 dist（表结构只增不减，可回滚） |
-| **P5 灰度** | ① 登录验证码（影响小、用户可重试）→ ② 工单派单 → ③ 设备离线（量大） | 每步观察 24h：成功率、错误码分布、平台侧对账 | 按场景切回：把规则 `scene_code` 改回旧值前需保留旧通道代码——**本方案不保留**，因此灰度以"整包回滚"为单位，不以单场景切回 |
+| **P5 灰度** | ① 登录验证码（影响小、用户可重试）→ ② 工单派单 → ③ 设备离线（量大） | 每步观察 24h：成功率、错误码分布、平台侧对账 | 灰度以"整包回滚"为单位：场景由全局配置解析，回滚旧 jar 即恢复旧链路；不做单场景切回 |
 | **P6 清理** | 稳定 2 周后：`v1.7.0` 重命名旧表；mc-server 打 `p0-p1a-archive` tag | 旧表无引用、无查询 | 备份表可恢复 |
 
 **灰度顺序的理由**：登录验证码失败用户可立即重试，损失最小，最适合暴露契约问题；设备离线量大且重复触发，放最后，避免一上来就打爆平台限流。
@@ -509,11 +518,12 @@ netsight:
 ## 11. 测试策略
 
 - **单元测试**
-  - `SceneCatalogTest`：加载、重复码、非法 receiveType、缺必填变量定义。
+  - `SceneCatalogTest`：加载、重复码、非法 receiveType、缺必填变量定义、`code-pattern` 匹配。
+  - `SceneResolverTest`：默认场景解析、`{tenantId}` 替换（PushPlus 租户级场景）、未配置/目录无匹配抛 `LOCAL_SCENE_UNKNOWN`。
   - `SceneVariablesTest`：必填缺失、空串、超长截断。
   - `PlatformMessageSenderTest`：2xx/400/401/429/500/超时 六种映射；重试次数；`dedupBizId` 稳定性（同人同业务同值）。
-  - `MessageDispatchServiceTest`：多联系人循环、同号去重、空接收人、部分失败聚合。
-  - `EventCenterServiceTest`：规则场景非法 → 失败日志且不写去重键；去重命中 → 不发。
+  - `MessageDispatchServiceTest`：多联系人循环、同号去重、空接收人、部分失败聚合、`NONE` 场景只发一次。
+  - `EventCenterServiceTest`：场景解析失败 → 失败日志且不写去重键；去重命中 → 不发；规则不携带场景字段。
 - **集成测试**：用本地 MockWebServer 模拟平台，覆盖 200/429/500/超时，断言日志字段与 `retry_count`。
 - **联调**：115 环境真实发 1 条短信、1 条微信模板消息；确认平台侧能按 `tenantId` 过滤到这两条。
 - **回归**：`mvn test` 全量；前端 `npm run build:prod`。
@@ -529,15 +539,18 @@ netsight:
 | OAuth appid 与平台推送 appid 不一致 | 微信推送全部失败 | 授权配置页显著提示；联调时用同一 openid 验证 |
 | 平台只支持异步受理 | 日志只能显示"已受理" | 已在 D10 明确；不承诺送达 |
 | 历史日志 `channel_type` 与新行 `platform` 混存 | 旧筛选口径失效 | 前端删除通道筛选，改场景筛选 |
-| PushPlus 租户 token 与全局渠道冲突 | 多租户群发串群 | 按租户独立场景（§4.2），平台侧一租户一实例 |
+| PushPlus 租户 token 与全局渠道冲突 | 多租户群发串群 | 一租户一场景 + `{tenantId}` 占位解析（D13），平台侧一租户一实例；NetSight 不做租户路由 |
+| 全局默认场景配置错误（渠道/场景码配错） | 全租户同业务一起失败 | 启动守卫试解析；P4 先在 115 用租户 34 与租户 1 各验一条；配置变更走发版检查单 |
 | 旧表长期残留 | 误用、混淆 | P6 定时清理，纳入发版检查单 |
 
 ---
 
-## 13. 待确认（评审时逐条回复）
+## 13. 评审结论（2026-12-12 已全部确认）
 
-1. 规则页是否允许租户自行选择渠道场景（sms/wechat/pushplus），还是由平台统一指定、NetSight 只显示不可改？当前设计为**租户可选**。
-2. 工单派单没有规则，默认场景用配置 `default-scenes.order-dispatch`，是否接受？
-3. PushPlus 按租户独立场景（`...pushplus.t{tenantId}`）是否接受？若不接受，v1 只迁短信与微信，PushPlus 保留旧链路。
-4. 日志粒度改为"一接收人一行"，事件详情里的日志数会变大（3 人 = 3 行），是否接受？
-5. 微信授权配置页放在"系统设置"下、仅超管可见，是否符合运维习惯？
+1. **租户不能选场景**：规则页不提供场景/渠道选择，`sceneCode` 由全局配置按 `bizType + tenantId` 经 `SceneResolver` 统一解析（D11）。
+2. **工单派单走默认场景**：使用 `default-scenes.order_dispatch`，不查租户规则（D12）。
+3. **PushPlus 一租户一场景**：场景码 `netsight.<biz>.pushplus.t{tenantId}`，发送时占位解析（D13）。
+4. **日志一接收人一行**：确认（D14）。
+5. **微信授权配置页位置**：放"系统设置"下，仅超管可见（D15）。
+
+**仍阻塞开工的外部输入**：消息平台详细 API 文档（P0）。文档到位前可先做 P1 骨架与 MOCK 联调，但不得把草案路径/字段当作最终契约编码。

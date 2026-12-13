@@ -58,13 +58,6 @@
           </span>
         </template>
       </el-table-column>
-      <el-table-column label="PushPlus" width="200" align="center">
-        <template slot-scope="scope">
-          <el-tag size="mini" :type="scope.row.pushplusToken ? 'success' : 'info'">
-            {{ scope.row.pushplusToken ? scope.row.pushplusToken : '未配置' }}
-          </el-tag>
-        </template>
-      </el-table-column>
       <el-table-column label="启用" width="200" align="center">
         <template slot-scope="scope">
           <el-switch v-hasRole="['super_admin','tenant_admin']" v-model="scope.row.status" :active-value="1" :inactive-value="0" @change="handleStatusChange(scope.row)" />
@@ -74,7 +67,6 @@
         <template slot-scope="scope">
           <el-button v-hasRole="['super_admin','tenant_admin']" size="mini" type="text" icon="el-icon-edit" @click="handleUpdate(scope.row)">修改</el-button>
           <el-button v-hasRole="['super_admin','tenant_admin']" size="mini" type="text" icon="el-icon-key" @click="handleResetToken(scope.row)">重置Token</el-button>
-          <el-button v-hasRole="['super_admin','tenant_admin']" size="mini" type="text" icon="el-icon-chat-dot-round" @click="handlePp(scope.row)">PushPlus</el-button>
           <el-button v-hasRole="['super_admin','tenant_admin']" size="mini" type="text" icon="el-icon-delete" @click="handleDelete(scope.row)" style="color:#f56c6c">删除</el-button>
         </template>
       </el-table-column>
@@ -132,36 +124,11 @@
       </div>
     </el-dialog>
 
-    <!-- PushPlus Token 配置 -->
-    <el-dialog title="PushPlus Token 配置" :visible.sync="ppDialog" width="520px" append-to-body :close-on-click-modal="false">
-      <el-alert
-        type="info"
-        :closable="false"
-        title="该网关产生的告警将优先使用本网关的 PushPlus Token 推送；未配置时自动沿用租户级 Token。"
-        style="margin-bottom: 12px"
-      />
-      <el-form label-width="90px">
-        <el-form-item label="当前Token">
-          <el-input v-model="ppMasked" readonly placeholder="未配置">
-            <template slot="append">
-              <el-button :disabled="!ppMasked" @click="handlePpCopy">复制</el-button>
-            </template>
-          </el-input>
-        </el-form-item>
-        <el-form-item label="新Token">
-          <el-input v-model="ppToken" placeholder="输入新的 PushPlus Token；留空保存即清空网关级配置" show-password />
-        </el-form-item>
-      </el-form>
-      <div slot="footer" class="dialog-footer">
-        <el-button :disabled="!ppMasked" @click="handlePpClear">清空</el-button>
-        <el-button type="primary" @click="handlePpSave">保存</el-button>
-      </div>
-    </el-dialog>
   </div>
 </template>
 
 <script>
-import { listGateway, addGateway, updateGateway, delGateway, resetGatewayToken, getGatewayPushplusToken, setGatewayPushplusToken } from '@/api/edge/gateway'
+import { listGateway, addGateway, updateGateway, delGateway, resetGatewayToken } from '@/api/edge/gateway'
 import { listTenant } from '@/api/system/tenant'
 
 export default {
@@ -178,10 +145,6 @@ export default {
       open: false,
       tokenDialog: false,
       newToken: '',
-      ppDialog: false,
-      ppRow: null,
-      ppMasked: '',
-      ppToken: '',
       form: {},
       rules: {
         gatewayName: [{ required: true, message: '网关名称不能为空', trigger: 'blur' }],
@@ -247,40 +210,6 @@ export default {
           this.$modal.msgSuccess('Token已重置')
         })
       }).catch(() => {})
-    },
-    handlePp(row) {
-      this.ppRow = row
-      this.ppToken = ''
-      this.ppMasked = ''
-      this.ppDialog = true
-      getGatewayPushplusToken(row.id).then(res => {
-        this.ppMasked = res.data.pushplusToken || ''
-      })
-    },
-    handlePpSave() {
-      setGatewayPushplusToken(this.ppRow.id, this.ppToken).then(() => {
-        this.$modal.msgSuccess(this.ppToken ? 'PushPlus Token 已保存' : '网关级配置已清空（沿用租户级）')
-        this.ppDialog = false
-        this.getList()
-      })
-    },
-    handlePpClear() {
-      this.$modal.confirm('确认清空该网关的 PushPlus Token？清空后将沿用租户级 Token。').then(() => {
-        setGatewayPushplusToken(this.ppRow.id, '').then(() => {
-          this.$modal.msgSuccess('已清空（沿用租户级 Token）')
-          this.ppDialog = false
-          this.getList()
-        })
-      }).catch(() => {})
-    },
-    handlePpCopy() {
-      const input = document.createElement('input')
-      input.value = this.ppMasked
-      document.body.appendChild(input)
-      input.select()
-      document.execCommand('copy')
-      document.body.removeChild(input)
-      this.$modal.msgSuccess('已复制（脱敏值，完整 Token 仅配置时可查看）')
     },
     handleDelete(row) {
       this.$modal.confirm('确认删除网关【' + row.gatewayName + '】？网关下存在设备时禁止删除。').then(() => {

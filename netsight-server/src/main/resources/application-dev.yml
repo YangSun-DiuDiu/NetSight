@@ -27,6 +27,9 @@ netsight:
   alert:
     # 开发阶段默认 Webhook Token（仅 dev profile 生效，生产 application.yml 无默认值，缺失即拒绝启动）
     webhook-token: ${WEBHOOK_TOKEN:NetSightDevWebhookToken2026}
+  # 本地开发默认不真发短信：只打印日志，避免依赖 VPN 与平台可用性
+  message-platform:
+    mock: true
 
 logging:
   level:

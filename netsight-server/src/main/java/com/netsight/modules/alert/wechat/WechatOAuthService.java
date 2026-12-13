@@ -2,8 +2,7 @@ package com.netsight.modules.alert.wechat;
 
 import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
-import com.netsight.modules.alert.channel.WechatHttpClient;
-import com.netsight.modules.alert.service.NotifyChannelService;
+import com.netsight.modules.alert.wechat.http.WechatHttpClient;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +24,7 @@ import java.util.UUID;
 /**
  * 微信公众号网页授权（snsapi_base 静默授权）。
  * 流程：start 生成 state → 微信授权 → callback 用 code 换 openid → 生成一次性 bindTicket。
+ * <p>凭据来自 {@link WechatOAuthConfigService}（sys_config，secret 加密），不再依赖通知渠道配置。
  */
 @Slf4j
 @Service
@@ -38,16 +38,13 @@ public class WechatOAuthService {
     private static final Set<String> ALLOWED_REDIRECTS = Set.of(
             "/m/login", "/m/orders", "/m/order-detail", "/m/out-requests", "/alert/contact");
 
-    private final NotifyChannelService notifyChannelService;
+    private final WechatOAuthConfigService configService;
     private final WechatHttpClient httpClient;
     private final WechatBindingService bindingService;
     private final StringRedisTemplate redis;
     private final ObjectMapper objectMapper;
 
-    @Value("${netsight.alert.channel.wechat.oauth-public-base-url:https://api.netsightplus.cn/prod-api}")
-    private String defaultPublicBaseUrl;
-
-    @Value("${netsight.alert.channel.wechat.timeout-ms:5000}")
+    @Value("${netsight.wechat.oauth.timeout-ms:5000}")
     private int timeoutMs;
 
     /**
@@ -55,13 +52,14 @@ public class WechatOAuthService {
      * mode=login：登录前绑定，回调生成 bindTicket 回登录页；
      * mode=bind：管理员二维码，回调直接绑定 contactId 并写 bind 状态供 PC 轮询。
      */
-    public StartResult start(String redirect, String mode, Long contactId, Long channelId, Long tenantId) {
-        Map<String, Object> ch = notifyChannelService.requireOAuthChannel(channelId, tenantId);
-        Long chId = longOf(ch.get("channelId"));
-        Map<String, Object> cfg = configOf(ch);
-        String appId = str(cfg.get("appId"));
+    public StartResult start(String redirect, String mode, Long contactId, Long tenantId) {
+        String appId = configService.appId();
         if (!StringUtils.hasText(appId)) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "微信公众号通道未配置 appId");
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "未配置微信公众号 AppID，请联系管理员");
+        }
+        String publicBase = configService.publicBaseUrl();
+        if (!StringUtils.hasText(publicBase)) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "未配置微信授权回调基址，请联系管理员");
         }
         String safeRedirect = ALLOWED_REDIRECTS.contains(redirect) ? redirect : "/m/login";
         String state = random32();
@@ -70,14 +68,11 @@ public class WechatOAuthService {
         stateData.put("mode", StringUtils.hasText(mode) ? mode : "login");
         stateData.put("contactId", contactId);
         stateData.put("tenantId", tenantId);
-        stateData.put("channelId", chId);
         if ("bind".equals(mode)) {
             stateData.put("pollTicket", random32());
         }
         save(STATE_KEY + state, stateData, Duration.ofMinutes(10));
 
-        String publicBase = StringUtils.hasText(str(cfg.get("oauthPublicBaseUrl")))
-                ? str(cfg.get("oauthPublicBaseUrl")) : defaultPublicBaseUrl;
         String callback = trimTrailingSlash(publicBase) + "/wechat/oauth/callback";
         String url = AUTHORIZE_URL + "?appid=" + enc(appId)
                 + "&redirect_uri=" + enc(callback)
@@ -100,19 +95,10 @@ public class WechatOAuthService {
         if (!StringUtils.hasText(code)) {
             return errorRedirect(mode, "NO_CODE", "微信授权未返回 code，请重新进入。");
         }
-        Map<String, Object> ch;
-        try {
-            ch = notifyChannelService.requireOAuthChannel(
-                    longOf(stateData.get("channelId")), longOf(stateData.get("tenantId")));
-        } catch (ServiceException e) {
-            return errorRedirect(mode, "CHANNEL_CONFIG", e.getMessage());
-        }
-        Long channelId = longOf(ch.get("channelId"));
-        Map<String, Object> cfg = configOf(ch);
-        String appId = str(cfg.get("appId"));
-        String appSecret = str(cfg.get("appSecret"));
+        String appId = configService.appId();
+        String appSecret = configService.appSecret();
         if (!StringUtils.hasText(appId) || !StringUtils.hasText(appSecret)) {
-            return errorRedirect(mode, "CHANNEL_CONFIG", "微信公众号通道凭据不完整。");
+            return errorRedirect(mode, "CHANNEL_CONFIG", "微信授权凭据不完整，请联系管理员。");
         }
         try {
             Map<String, Object> params = new HashMap<>();
@@ -139,7 +125,7 @@ public class WechatOAuthService {
                         "wechatBind", r.isBound() ? "1" : "0");
             }
             String ticket = random32();
-            bindingService.saveTicket(ticket, openid, appId, unionid, channelId);
+            bindingService.saveTicket(ticket, openid, appId, unionid, null);
             String safeRedirect = ALLOWED_REDIRECTS.contains(redirect) ? redirect : "/m/login";
             return appendParam(safeRedirect, "wechatBindTicket", ticket);
         } catch (Exception e) {
@@ -170,12 +156,6 @@ public class WechatOAuthService {
         data.put("bound", r.isBound());
         data.put("message", r.getMessage() == null ? "" : r.getMessage());
         save(STATUS_KEY + pollTicket, data, Duration.ofMinutes(5));
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> configOf(Map<String, Object> ch) {
-        Object cfg = ch == null ? null : ch.get("config");
-        return cfg instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
     }
 
     private void save(String key, Map<String, Object> value, Duration ttl) {

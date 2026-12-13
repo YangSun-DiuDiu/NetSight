@@ -1,8 +1,8 @@
 import request from '@/utils/request'
 
 // 通知路由规则（自动发送策略）
-// 提交口径：ruleName / eventType / templateId / receiverStrategyJson / enabled；
-// v6：一个规则通过 templateId 绑定一个模板，模板再绑定一个渠道实例（1:1:1），无条件匹配。
+// 提交口径：ruleName / eventType / receiverStrategyJson / enabled；
+// v1.6.0：模板与渠道由外部消息平台按场景维护，规则只决定事件通知哪些联系人。
 
 // 规则分页查询
 export function listRule(query) {

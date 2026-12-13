@@ -46,26 +46,3 @@ export function resetWebhookToken(id) {
     method: 'post'
   }).then(res => res.data) // 解包返回新 token 字符串
 }
-
-// 租户级 PushPlus Token（GET 查看明文 / PUT 配置 / DELETE 清空）
-export function getPushplusToken(id) {
-  return request({
-    url: '/system/tenant/' + id + '/pushplus-token',
-    method: 'get'
-  }).then(res => res.data)
-}
-
-export function setPushplusToken(id, token) {
-  return request({
-    url: '/system/tenant/' + id + '/pushplus-token',
-    method: 'put',
-    data: { token: token }
-  }).then(res => res.data)
-}
-
-export function clearPushplusToken(id) {
-  return request({
-    url: '/system/tenant/' + id + '/pushplus-token',
-    method: 'delete'
-  })
-}

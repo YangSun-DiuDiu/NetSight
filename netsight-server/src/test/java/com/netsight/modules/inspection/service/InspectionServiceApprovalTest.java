@@ -52,13 +52,14 @@ class InspectionServiceApprovalTest {
     @Mock private WorkOrderMapper workOrderMapper;
     @Mock private WorkflowService workflowService;
     @Mock private InspectionTaskDeviceMapper taskDeviceMapper;
+    @Mock private InspectionNotifier notifier;
 
     private InspectionService service;
 
     @BeforeEach
     void setUp() {
         service = new InspectionService(itemMapper, planMapper, taskMapper, recordMapper, deviceMapper,
-                userMapper, workOrderService, workOrderMapper, workflowService, taskDeviceMapper);
+                userMapper, workOrderService, workOrderMapper, workflowService, taskDeviceMapper, notifier);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(30L);
         loginUser.setUsername("nb04_admin");

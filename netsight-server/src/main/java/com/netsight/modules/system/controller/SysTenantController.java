@@ -7,12 +7,9 @@ import com.netsight.common.core.R;
 import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.common.util.TokenCrypto;
-import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.system.entity.SysTenant;
 import com.netsight.modules.system.mapper.SysTenantMapper;
-import com.netsight.modules.system.service.PushplusTokenService;
 import com.netsight.modules.system.service.WebhookTokenService;
-import com.netsight.modules.workflow.service.WorkflowService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,15 +18,14 @@ import org.springframework.web.bind.annotation.*;
 import lombok.extern.slf4j.Slf4j;
 import com.netsight.framework.aspectj.Log;
 
-import java.util.Map;
-
 /**
  * 租户管理接口（多租户隔离：sys_tenant 为系统公共表，豁免租户过滤；仅超管可管理）
  *
- * V1.1.6 新增：租户级 Webhook Token 管理——新增租户自动生成 Token，
- * 提供「查看明文 / 一键重置」接口（方案 5.5 第 7 小节）。
- * V1.1.7 新增：租户级 PushPlus Token 管理——配置 / 查看 / 清空
- * （方案 5.8 通道 SPI，通知由云端发出，密钥收口云端租户管理）。
+ * <p>本版变更：
+ * <ul>
+ *   <li>删除租户级 PushPlus Token 管理——推送凭证统一由外部消息平台持有，NetSight 不再保存任何推送凭证。</li>
+ *   <li>删除新租户复制默认消息模板——模板已由平台按场景维护。</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/system/tenant")
@@ -39,16 +35,14 @@ public class SysTenantController {
 
     private final SysTenantMapper sysTenantMapper;
     private final WebhookTokenService webhookTokenService;
-    private final PushplusTokenService pushplusTokenService;
-    private final NotificationTemplateMapper notificationTemplateMapper;
     private final TokenCrypto tokenCrypto;
     private final JdbcTemplate jdbcTemplate;
-    private final WorkflowService workflowService;
 
     /**
      * 含 tenant_id 的业务表清单（删除租户时级联物理清理，与「业务数据归属租户」一致）。
      * 注意：sys_role / sys_permission / sys_role_permission 为全局公共表（无 tenant_id）不删除；
      * sys_user / sys_user_role 单独按 tenant_id 清理（sys_user 无租户过滤注解，需显式条件）。
+     * notification_template 为历史表，仍一并清理（v1.7.0 删表）。
      */
     private static final String[] TENANT_SCOPE_TABLES = {
             "device_topology", "device", "edge_gateway",
@@ -61,7 +55,7 @@ public class SysTenantController {
     };
 
     /**
-     * 租户列表（分页；webhook_token / pushplus_token 脱敏展示，明文走查看接口）
+     * 租户列表（分页；webhook_token 脱敏展示，明文走查看接口）
      * 注：库内 Token 为密文（enc: 前缀），脱敏前必须先解密，否则掩码失去意义
      */
     @GetMapping("/list")
@@ -74,10 +68,7 @@ public class SysTenantController {
                 .orderByDesc(SysTenant::getCreateTime);
         Page<SysTenant> page = sysTenantMapper.selectPage(new Page<>(pageNum, pageSize), wrapper);
         // 列表脱敏：只留前后片段，明文仅通过查看接口下发
-        page.getRecords().forEach(t -> {
-            t.setWebhookToken(maskToken(tokenCrypto.decrypt(t.getWebhookToken())));
-            t.setPushplusToken(maskToken(tokenCrypto.decrypt(t.getPushplusToken())));
-        });
+        page.getRecords().forEach(t -> t.setWebhookToken(maskToken(tokenCrypto.decrypt(t.getWebhookToken()))));
         return R.ok(PageResult.of(page.getTotal(), page.getRecords()));
     }
 
@@ -97,30 +88,8 @@ public class SysTenantController {
             tenant.setStatus(1);
         }
         sysTenantMapper.insert(tenant);
-        // V1.1.10：新租户自动复制租户1（默认租户）的完整消息模板集，
-        // 保证新租户通知开箱即含租户名等标准占位符，避免手工维护模板遗漏
-        copyDefaultTemplates(tenant.getId());
-        // 审批流程：Q1=B 新租户不再自动复制流程模板，由超管在「流程定义」页手动选择性复制
-        // copyDefaultWorkflowTemplates(tenant.getId());
-        log.info("新增租户[{}]，已自动生成 Webhook Token 并复制默认消息模板；流程模板需超管手动选择性复制", tenant.getId());
+        log.info("新增租户[{}]完成", tenant.getId());
         return R.ok("租户已创建，Webhook Token 如下", plainToken);
-    }
-
-    // Q1=B：新租户不再自动复制流程模板，由超管在「流程定义」页手动选择性复制
-    // private void copyDefaultWorkflowTemplates(Long newTenantId) { ... }
-
-    /**
-     * 复制租户1（默认租户）的全部消息模板到新租户（一条 INSERT...SELECT 原子完成，绕过租户拦截器）。
-     * 模板变量命名契约：告警链路 {{tenant_name}}、派单链路 {{tenantName}}，
-     * 默认模板内容已按该契约编写，复制即开箱可用；复制失败不阻断租户创建（日志告警）。
-     */
-    private void copyDefaultTemplates(Long newTenantId) {
-        try {
-            int copied = notificationTemplateMapper.copyTemplatesFromDefault(newTenantId);
-            log.info("新租户[{}]已自动复制 {} 条默认消息模板", newTenantId, copied);
-        } catch (Exception e) {
-            log.error("新租户[{}]复制默认模板失败，请手动在消息模板页补齐: {}", newTenantId, e.getMessage());
-        }
     }
 
     /**
@@ -134,9 +103,6 @@ public class SysTenantController {
         // 双保险：Webhook Token 变更只能走重置接口，此处强制置空防误覆盖
         tenant.setWebhookToken(null);
         tenant.setWebhookTokenTime(null);
-        // PushPlus Token 变更只能走专用配置接口，此处强制置空防误覆盖
-        tenant.setPushplusToken(null);
-        tenant.setPushplusTokenTime(null);
         sysTenantMapper.updateById(tenant);
         // 租户被禁用（1→0）时 Webhook Token 立即失效：DB 层 resolveTenantId 已带 status=1，
         // 此处再清缓存，避免 Redis 残留映射在 TTL 内继续放行
@@ -151,7 +117,7 @@ public class SysTenantController {
     /**
      * 删除租户（事务内：① Token 失效（status=0 + 缓存清理）② 级联物理清理该租户业务数据）
      *
-     * 级联范围（OCR 审查项 Medium#13-②）：
+     * 级联范围：
      * - 含 tenant_id 的全部业务表（TENANT_SCOPE_TABLES）物理删除；
      * - sys_user（按 tenant_id）与 sys_user_role（IN 子查询）清理；
      * - sys_role / sys_permission / sys_role_permission 为全局公共表，不删除。
@@ -207,38 +173,6 @@ public class SysTenantController {
     public R<String> resetWebhookToken(@PathVariable Long id) {
         String newToken = webhookTokenService.resetToken(id);
         return R.ok("Webhook Token 已重置，旧 Token 立即失效", newToken);
-    }
-
-    /**
-     * 查看租户 PushPlus Token（明文，超管专用）
-     */
-    @GetMapping("/{id}/pushplus-token")
-    @PreAuthorize("hasRole('super_admin')")
-    @Log(module = "租户管理", action = "查看PushPlusToken")
-    public R<String> getPushplusToken(@PathVariable Long id) {
-        return R.ok(pushplusTokenService.getToken(id));
-    }
-
-    /**
-     * 配置 / 更新租户 PushPlus Token（body: {"token": "..."}，明文回显一次）
-     */
-    @PutMapping("/{id}/pushplus-token")
-    @PreAuthorize("hasRole('super_admin')")
-    @Log(module = "租户管理", action = "配置PushPlusToken")
-    public R<String> setPushplusToken(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        String token = pushplusTokenService.setToken(id, body == null ? null : body.get("token"));
-        return R.ok("PushPlus Token 已配置", token);
-    }
-
-    /**
-     * 清空租户 PushPlus Token（停用 PushPlus 通道；重新配置即可恢复）
-     */
-    @DeleteMapping("/{id}/pushplus-token")
-    @PreAuthorize("hasRole('super_admin')")
-    @Log(module = "租户管理", action = "清空PushPlusToken")
-    public R<Void> clearPushplusToken(@PathVariable Long id) {
-        pushplusTokenService.clearToken(id);
-        return R.ok();
     }
 
     /**

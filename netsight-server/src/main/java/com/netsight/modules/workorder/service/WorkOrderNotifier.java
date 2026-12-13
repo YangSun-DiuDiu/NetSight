@@ -86,8 +86,13 @@ public class WorkOrderNotifier {
                             : LocalDateTime.now().format(TIME_FMT))
                     .build();
 
-            List<NotificationLog> logs = dispatchService.dispatchByBizType(ctx, contacts);
-            log.info("工单[{}]派单通知已发送，日志{}条", order.getOrderNo(), logs.size());
+            List<NotificationLog> logs = dispatchService.dispatch(ctx, contacts);
+            long failed = logs.stream().filter(l -> l.getSuccess() != null && l.getSuccess() == 0).count();
+            if (failed > 0) {
+                log.warn("工单[{}]派单通知发送失败，日志{}条，失败{}条", order.getOrderNo(), logs.size(), failed);
+            } else {
+                log.info("工单[{}]派单通知已提交平台，日志{}条", order.getOrderNo(), logs.size());
+            }
         } catch (Exception e) {
             log.error("工单[{}]派单通知异常: {}", order.getOrderNo(), e.getMessage(), e);
         }

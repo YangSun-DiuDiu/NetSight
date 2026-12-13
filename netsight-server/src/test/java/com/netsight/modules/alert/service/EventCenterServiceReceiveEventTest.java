@@ -2,11 +2,12 @@ package com.netsight.modules.alert.service;
 
 import com.netsight.modules.alert.entity.EventRecord;
 import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.EventRecordMapper;
-import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.alert.message.MessageContext;
 import com.netsight.modules.alert.message.MessageDispatchService;
+import com.netsight.modules.message.scene.LocalSceneException;
+import com.netsight.modules.message.scene.SceneDefinition;
+import com.netsight.modules.message.scene.SceneResolver;
 import com.netsight.modules.system.mapper.SysTenantMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -40,35 +41,27 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+/**
+ * 事件中心：归一化 → 场景解析 → 去重 → 平台派发；不再有任何模板/渠道依赖。
+ */
 class EventCenterServiceReceiveEventTest {
 
     @Test
     void asyncProcessRunsAfterTransactionCommit() {
         EventRecordMapper eventMapper = mock(EventRecordMapper.class);
-        NotificationRuleService ruleService = mock(NotificationRuleService.class);
-        NotificationLogService logService = mock(NotificationLogService.class);
-        StringRedisTemplate redisTemplate = mock(StringRedisTemplate.class);
-        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
-        ObjectMapper objectMapper = mock(ObjectMapper.class);
-        SysTenantMapper tenantMapper = mock(SysTenantMapper.class);
-        NotificationContactService contactService = mock(NotificationContactService.class);
-        MessageDispatchService dispatchService = mock(MessageDispatchService.class);
-        NotificationTemplateMapper templateMapper = mock(NotificationTemplateMapper.class);
-        @SuppressWarnings("unchecked")
-        ObjectProvider<EventCenterService> selfProvider = mock(ObjectProvider.class);
-        EventCenterService self = mock(EventCenterService.class);
-        when(selfProvider.getObject()).thenReturn(self);
-
-        EventCenterService service = new EventCenterService(eventMapper, ruleService,
-                logService, redisTemplate, eventPublisher, objectMapper, tenantMapper, contactService,
-                dispatchService, selfProvider, templateMapper);
-
         EventRecord event = new EventRecord();
         event.setTenantId(7L);
         event.setEventType("device_offline");
         event.setBizId("WXVERIFY-RACE");
         event.setId(99L);
         doReturn(1).when(eventMapper).insert(event);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<EventCenterService> selfProvider = mock(ObjectProvider.class);
+        EventCenterService self = mock(EventCenterService.class);
+        when(selfProvider.getObject()).thenReturn(self);
+        EventCenterService service = newService(eventMapper, mock(NotificationRuleService.class),
+                mock(StringRedisTemplate.class), mock(NotificationContactService.class),
+                mock(MessageDispatchService.class), mock(SceneResolver.class), selfProvider);
 
         TransactionSynchronizationManager.initSynchronization();
         try {
@@ -87,56 +80,52 @@ class EventCenterServiceReceiveEventTest {
     }
 
     @Test
-    void gatewayOfflineNormalizesAndMatchesDeviceOfflineRule() {
+    void gatewayOfflineNormalizesAndDispatchesThroughScene() {
         EventRecord event = matchedEvent("gateway_offline");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"));
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
 
         assertEquals("device_offline", result.ctx.getBizType());
-        verify(result.templateMapper).selectByIdIgnoreTenant(55L, 7L);
-        verify(result.dispatch).dispatchWithTemplate(
-                any(MessageContext.class), eq(result.template), anyList());
+        verify(result.sceneResolver).require("device_offline");
+        verify(result.dispatch).dispatch(any(MessageContext.class), eq(result.scene), anyList());
     }
 
     @Test
     void unsupportedEventTypeNeverDispatches() {
         EventRecord event = matchedEvent("device_recovered");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"));
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
 
         assertNull(result.ctx);
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
-        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), anyString());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), any(), anyString(), anyString());
     }
 
     @Test
-    void missingBoundTemplateWritesFailureLogAndNeverSends() {
+    void missingSceneWritesFailureLogAndNeverSends() {
         EventRecord event = matchedEvent("device_offline");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"), false, null);
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, false, null);
 
         assertNull(result.ctx);
         ArgumentCaptor<MessageContext> failureCaptor = ArgumentCaptor.forClass(MessageContext.class);
-        verify(result.dispatch).recordFailure(failureCaptor.capture(), anyString());
+        verify(result.dispatch).recordFailure(failureCaptor.capture(), any(), eq("LOCAL_SCENE_UNKNOWN"), anyString());
         MessageContext failureCtx = failureCaptor.getValue();
         assertNotNull(failureCtx);
         assertEquals("device_offline", failureCtx.getBizType());
         assertEquals(7L, failureCtx.getTenantId());
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
     }
 
     @Test
     void dedupHitSkipsDispatch() {
         EventRecord event = matchedEvent("device_offline");
         event.setBizId("DEDUP-1");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"), true);
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), true, true, scene());
 
         assertNull(result.ctx);
         verify(result.ops).setIfAbsent(
                 eq("netsight:event:dedup:DEDUP-1:device_offline"),
                 eq("1"),
                 eq(Duration.ofHours(24)));
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
     }
 
     @Test
@@ -153,26 +142,23 @@ class EventCenterServiceReceiveEventTest {
     void deviceRecoveredClearsDedupKeysAndNeverDispatches() {
         EventRecord event = matchedEvent("device_recovered");
         event.setBizId("REC-1");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"));
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
 
         verifyRecoveryKeys(result.redisTemplate, "REC-1");
         assertNull(result.ctx);
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
-        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), anyString());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), any(), anyString(), anyString());
     }
 
     @Test
     void gatewayRecoveredClearsDedupKeysAndNeverDispatches() {
         EventRecord event = matchedEvent("gateway_recovered");
         event.setBizId("REC-2");
-        AsyncResult result = runAsyncProcess(event, rule(55L, "device_offline"));
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
 
         verifyRecoveryKeys(result.redisTemplate, "REC-2");
         assertNull(result.ctx);
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
-        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), anyString());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
     }
 
     // ---------- 辅助装配 ----------
@@ -180,13 +166,12 @@ class EventCenterServiceReceiveEventTest {
     private void assertNonDeviceOfflineBizTypeNeverEntersRuleMatching(String eventType, String bizId) {
         EventRecord event = matchedEvent(eventType);
         event.setBizId(bizId);
-        AsyncResult result = runAsyncProcess(event, rule(55L, eventType));
+        AsyncResult result = runAsyncProcess(event, rule(eventType), false, true, scene());
 
         verify(result.ruleService, never()).listEnabledRules(anyLong());
-        verify(result.templateMapper, never()).selectByIdIgnoreTenant(anyLong(), anyLong());
-        verify(result.dispatch, never()).dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList());
-        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), anyString());
+        verify(result.sceneResolver, never()).require(anyString());
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+        verify(result.dispatch, never()).recordFailure(any(MessageContext.class), any(), anyString(), anyString());
 
         ArgumentCaptor<EventRecord> updateCaptor = ArgumentCaptor.forClass(EventRecord.class);
         verify(result.eventMapper, atLeastOnce()).updateById(updateCaptor.capture());
@@ -209,54 +194,45 @@ class EventCenterServiceReceiveEventTest {
         return event;
     }
 
-    private NotificationRule rule(Long templateId, String eventType) {
+    private NotificationRule rule(String eventType) {
         NotificationRule rule = new NotificationRule();
         rule.setId(3L);
         rule.setTenantId(7L);
         rule.setEventType(eventType);
-        rule.setTemplateId(templateId);
         return rule;
     }
 
-    /** helper 装配结果：ctx 为派发捕获的上下文（未派发时为 null），其余 mock 供精确契约断言。 */
+    private SceneDefinition scene() {
+        return new SceneDefinition();
+    }
+
     private static class AsyncResult {
         final MessageContext ctx;
         final MessageDispatchService dispatch;
         final EventRecordMapper eventMapper;
         final NotificationRuleService ruleService;
-        final NotificationTemplateMapper templateMapper;
+        final SceneResolver sceneResolver;
         final StringRedisTemplate redisTemplate;
         final ValueOperations<String, String> ops;
-        final NotificationTemplate template;
+        final SceneDefinition scene;
 
-        AsyncResult(MessageContext ctx, MessageDispatchService dispatch,
-                    EventRecordMapper eventMapper, NotificationRuleService ruleService,
-                    NotificationTemplateMapper templateMapper, StringRedisTemplate redisTemplate,
-                    ValueOperations<String, String> ops, NotificationTemplate template) {
+        AsyncResult(MessageContext ctx, MessageDispatchService dispatch, EventRecordMapper eventMapper,
+                    NotificationRuleService ruleService, SceneResolver sceneResolver,
+                    StringRedisTemplate redisTemplate, ValueOperations<String, String> ops,
+                    SceneDefinition scene) {
             this.ctx = ctx;
             this.dispatch = dispatch;
             this.eventMapper = eventMapper;
             this.ruleService = ruleService;
-            this.templateMapper = templateMapper;
+            this.sceneResolver = sceneResolver;
             this.redisTemplate = redisTemplate;
             this.ops = ops;
-            this.template = template;
+            this.scene = scene;
         }
     }
 
-    /** 默认：模板可用、去重未命中。 */
-    private AsyncResult runAsyncProcess(EventRecord event, NotificationRule rule) {
-        return runAsyncProcess(event, rule, false, boundOfflineTemplate());
-    }
-
-    /** dedupHit=true 模拟 24h 内已发送（setIfAbsent 返回 false）。 */
-    private AsyncResult runAsyncProcess(EventRecord event, NotificationRule rule, boolean dedupHit) {
-        return runAsyncProcess(event, rule, dedupHit, boundOfflineTemplate());
-    }
-
-    /** 全参：template 传 null 模拟规则绑定模板缺失。 */
-    private AsyncResult runAsyncProcess(EventRecord event, NotificationRule rule,
-                                         boolean dedupHit, NotificationTemplate template) {
+    private AsyncResult runAsyncProcess(EventRecord event, NotificationRule rule, boolean dedupHit,
+                                        boolean sceneAvailable, SceneDefinition scene) {
         EventRecordMapper eventMapper = mock(EventRecordMapper.class);
         NotificationRuleService ruleService = mock(NotificationRuleService.class);
         NotificationLogService logService = mock(NotificationLogService.class);
@@ -266,17 +242,19 @@ class EventCenterServiceReceiveEventTest {
         SysTenantMapper tenantMapper = mock(SysTenantMapper.class);
         NotificationContactService contactService = mock(NotificationContactService.class);
         MessageDispatchService dispatchService = mock(MessageDispatchService.class);
-        NotificationTemplateMapper templateMapper = mock(NotificationTemplateMapper.class);
-        @SuppressWarnings("unchecked")
-        ObjectProvider<EventCenterService> selfProvider = mock(ObjectProvider.class);
+        SceneResolver sceneResolver = mock(SceneResolver.class);
 
         lenient().when(eventMapper.selectById(event.getId())).thenReturn(event);
         lenient().when(ruleService.listEnabledRules(7L)).thenReturn(List.of(rule));
         lenient().when(ruleService.parseContactIds(rule)).thenReturn(List.of());
         lenient().when(contactService.resolveContacts(anyList(), anyLong())).thenReturn(List.of());
-        lenient().when(templateMapper.selectByIdIgnoreTenant(anyLong(), anyLong())).thenReturn(template); // R12 两参
-        lenient().when(dispatchService.dispatchWithTemplate(
-                any(MessageContext.class), any(NotificationTemplate.class), anyList()))
+        if (sceneAvailable) {
+            lenient().when(sceneResolver.require(anyString())).thenReturn(scene);
+        } else {
+            lenient().when(sceneResolver.require(anyString()))
+                    .thenThrow(new LocalSceneException("LOCAL_SCENE_UNKNOWN", "场景未配置"));
+        }
+        lenient().when(dispatchService.dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList()))
                 .thenReturn(List.of());
 
         ValueOperations<String, String> ops = null;
@@ -289,30 +267,35 @@ class EventCenterServiceReceiveEventTest {
                     .thenReturn(!dedupHit);
         }
 
-        EventCenterService service = new EventCenterService(eventMapper, ruleService,
-                logService, redisTemplate, eventPublisher, objectMapper, tenantMapper, contactService,
-                dispatchService, selfProvider, templateMapper);
+        EventCenterService service = newService(eventMapper, ruleService, redisTemplate,
+                contactService, dispatchService, sceneResolver, mockObjectProvider(null));
         service.asyncProcess(event.getId());
 
         ArgumentCaptor<MessageContext> captor = ArgumentCaptor.forClass(MessageContext.class);
-        // atMost(1)：未发生派发（去重命中/模板缺失/不支持类型）时不抛错；无捕获值时返回 null，
-        // 由各用例自行 verify never/recordFailure；发生派发时捕获 ctx。
-        verify(dispatchService, atMost(1)).dispatchWithTemplate(
-                captor.capture(), any(NotificationTemplate.class), anyList());
+        verify(dispatchService, atMost(1)).dispatch(captor.capture(), any(SceneDefinition.class), anyList());
         List<MessageContext> capturedContexts = captor.getAllValues();
         MessageContext capturedContext = capturedContexts.isEmpty() ? null : capturedContexts.get(0);
         return new AsyncResult(capturedContext, dispatchService, eventMapper, ruleService,
-                templateMapper, redisTemplate, ops, template);
+                sceneResolver, redisTemplate, ops, scene);
     }
 
-    private NotificationTemplate boundOfflineTemplate() {
-        NotificationTemplate tpl = new NotificationTemplate();
-        tpl.setId(55L);
-        tpl.setTenantId(7L);
-        tpl.setTemplateCode("device_offline");
-        tpl.setChannelType("sms");
-        tpl.setChannelId(100L);
-        tpl.setEnabled(1);
-        return tpl;
+    private EventCenterService newService(EventRecordMapper eventMapper, NotificationRuleService ruleService,
+                                          StringRedisTemplate redisTemplate,
+                                          NotificationContactService contactService,
+                                          MessageDispatchService dispatchService,
+                                          SceneResolver sceneResolver,
+                                          ObjectProvider<EventCenterService> selfProvider) {
+        return new EventCenterService(eventMapper, ruleService, mock(NotificationLogService.class),
+                redisTemplate, mock(ApplicationEventPublisher.class), mock(ObjectMapper.class),
+                mock(SysTenantMapper.class), contactService, dispatchService, sceneResolver, selfProvider);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ObjectProvider<EventCenterService> mockObjectProvider(EventCenterService self) {
+        ObjectProvider<EventCenterService> provider = mock(ObjectProvider.class);
+        if (self != null) {
+            when(provider.getObject()).thenReturn(self);
+        }
+        return provider;
     }
 }

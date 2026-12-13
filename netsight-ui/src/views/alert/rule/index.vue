@@ -32,11 +32,14 @@
       <el-col :span="1.5">
         <el-button v-hasPermi="['alert:rule:add']" type="primary" plain icon="el-icon-plus" size="mini" @click="handleAdd">新增规则</el-button>
       </el-col>
+      <el-col :span="18">
+        <span class="page-tip">短信内容、模板与渠道由外部消息平台统一维护；本页只决定“哪些事件通知谁”。</span>
+      </el-col>
     </el-row>
 
     <!-- 规则列表 -->
     <el-table border v-loading="loading" :data="ruleList">
-      <el-table-column label="规则名称" prop="ruleName" min-width="150"  align="center"/>
+      <el-table-column label="规则名称" prop="ruleName" min-width="150" align="center"/>
       <el-table-column v-if="isSuperAdmin" label="所属租户" width="150" align="center">
         <template slot-scope="scope">
           <div class="tenant-cell">
@@ -50,8 +53,8 @@
           <el-tag size="mini" :type="eventTypeTag(scope.row.eventType)">{{ eventTypeText(scope.row.eventType) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="绑定模板" min-width="200" show-overflow-tooltip align="center">
-        <template slot-scope="scope">{{ templateText(scope.row.templateId) }}</template>
+      <el-table-column label="发送场景（平台）" min-width="200" show-overflow-tooltip align="center">
+        <template slot-scope="scope">{{ sceneText(scope.row.eventType) }}</template>
       </el-table-column>
       <el-table-column label="接收人" min-width="150" show-overflow-tooltip align="center">
         <template slot-scope="scope">{{ contactIdsText(scope.row.receiverStrategyJson) }}</template>
@@ -89,16 +92,12 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="绑定模板" prop="templateId">
-          <el-select v-model="ruleForm.templateId" placeholder="请选择已绑定渠道实例的启用模板" filterable style="width: 100%">
-            <el-option v-for="t in templateList" :key="t.id"
-              :label="t.templateName + '（' + channelFamilyText(t.channelType) + ' / ' + channelName(t.channelId) + '）'"
-              :value="t.id" />
-          </el-select>
-          <div class="tip-text">一个规则绑定一个模板，模板决定渠道实例与消息内容；更换渠道请修改模板的绑定渠道。</div>
+        <el-form-item label="发送场景">
+          <el-input value="OPS_ALERT_TRIGGERED（设备离线，全局统一配置）" disabled />
+          <div class="tip-text">场景由平台按租户统一配置，规则侧不可选；更换渠道或文案请在消息平台操作。</div>
         </el-form-item>
         <el-form-item label="接收人" prop="contactIds">
-          <el-select v-model="ruleForm.contactIds" multiple filterable placeholder="选择通知联系人（短信/公众号按此发送）" style="width: 100%">
+          <el-select v-model="ruleForm.contactIds" multiple filterable placeholder="选择通知联系人（按手机号发送）" style="width: 100%">
             <el-option v-for="c in contactOptions" :key="c.id" :label="c.name + '（' + (c.mobile || '未填手机号') + '）'" :value="c.id" />
           </el-select>
           <div class="tip-text">选择通知联系人；留空时不发送（仅记录事件）。</div>
@@ -120,9 +119,7 @@
 
 <script>
 import { listRule, addRule, updateRule, delRule } from '@/api/alert/rule'
-import { listTemplate } from '@/api/alert/template'
 import { contactOptions } from '@/api/alert/contact'
-import { channelOptions } from '@/api/alert/channel'
 import Pagination from '@/components/Pagination'
 import tenantColumn from '@/mixins/tenantColumn'
 
@@ -147,8 +144,6 @@ export default {
       eventTypeOptions: [
         { value: 'device_offline', label: '设备离线（含网关离线）' }
       ],
-      templateList: [],
-      channelList: [],
       contactOptions: [],
       open: false,
       submitLoading: false,
@@ -156,23 +151,19 @@ export default {
         id: undefined,
         ruleName: '',
         eventType: 'device_offline',
-        templateId: undefined,
         receiverStrategyJson: '',
         enabled: 1,
         contactIds: []
       },
       ruleRules: {
         ruleName: [{ required: true, message: '规则名称不能为空', trigger: 'blur' }],
-        eventType: [{ required: true, message: '请选择事件类型', trigger: 'change' }],
-        templateId: [{ required: true, message: '请选择绑定模板', trigger: 'change' }]
+        eventType: [{ required: true, message: '请选择事件类型', trigger: 'change' }]
       }
     }
   },
   created() {
     this.getList()
-    this.loadTemplates()
     this.loadContacts()
-    this.loadChannels()
   },
   methods: {
     getList() {
@@ -182,36 +173,6 @@ export default {
         this.total = response.total
         this.loading = false
       }).catch(() => { this.loading = false })
-    },
-    loadTemplates() {
-      // 后端 GET /alert/template/list 仅接收 pageNum/pageSize/templateName/channelType/tenantId，
-      // 不接收 templateCode/enabled（传了会被忽略），故拉取后在前端过滤：
-      // 仅 device_offline 业务、启用中、且已绑定渠道实例的模板（D1：模板必须 1:1 绑渠道）
-      listTemplate({ pageNum: 1, pageSize: 200 }).then(res => {
-        this.templateList = (res.rows || []).filter(t =>
-          t.templateCode === 'device_offline' &&
-          t.enabled === 1 &&
-          t.channelId != null
-        )
-      })
-    },
-    loadChannels() {
-      channelOptions().then(list => {
-        this.channelList = list || []
-      })
-    },
-    channelFamilyText(type) {
-      // 模板 channelType 存族类型 sms/wechat/pushplus（spec 3.2）；兼容历史实例类型 aliyun_sms
-      return { sms: '短信', aliyun_sms: '短信', wechat: '微信', pushplus: 'PushPlus' }[type] || (type || '未知渠道')
-    },
-    channelName(channelId) {
-      const c = this.channelList.find(x => x.id === channelId)
-      return c ? c.channelName : ('渠道#' + channelId)
-    },
-    templateText(templateId) {
-      if (templateId == null) return '-'
-      const t = this.templateList.find(x => x.id === templateId)
-      return t ? t.templateName : ('模板#' + templateId)
     },
     loadContacts() {
       contactOptions().then(list => {
@@ -236,7 +197,6 @@ export default {
       this.ruleForm.id = row.id
       this.ruleForm.ruleName = row.ruleName
       this.ruleForm.eventType = 'device_offline'
-      this.ruleForm.templateId = row.templateId
       this.ruleForm.enabled = row.enabled
       this.ruleForm.contactIds = this.contactIds(row.receiverStrategyJson)
       this.open = true
@@ -244,7 +204,7 @@ export default {
     },
     reset() {
       this.ruleForm = {
-        id: undefined, ruleName: '', eventType: 'device_offline', templateId: undefined,
+        id: undefined, ruleName: '', eventType: 'device_offline',
         receiverStrategyJson: '', enabled: 1, contactIds: []
       }
     },
@@ -255,7 +215,6 @@ export default {
           id: this.ruleForm.id,
           ruleName: this.ruleForm.ruleName,
           eventType: 'device_offline',
-          templateId: this.ruleForm.templateId,
           receiverStrategyJson: JSON.stringify({
             type: 'fixed',
             contactIds: this.ruleForm.contactIds || []
@@ -309,6 +268,9 @@ export default {
       })
       return names.join('、')
     },
+    sceneText(eventType) {
+      return eventType === 'device_offline' ? 'OPS_ALERT_TRIGGERED' : '-'
+    },
     eventTypeText(type) {
       const map = {
         device_offline: '设备离线',
@@ -343,5 +305,10 @@ export default {
   color: #909399;
   line-height: 1.4;
   margin-top: 4px;
+}
+.page-tip {
+  font-size: 12px;
+  color: #909399;
+  line-height: 32px;
 }
 </style>

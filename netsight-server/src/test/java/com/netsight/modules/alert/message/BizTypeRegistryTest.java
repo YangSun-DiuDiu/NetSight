@@ -1,8 +1,11 @@
 package com.netsight.modules.alert.message;
 
 import org.junit.jupiter.api.Test;
-import java.util.List;
-import static org.junit.jupiter.api.Assertions.*;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class BizTypeRegistryTest {
 
@@ -22,24 +25,12 @@ class BizTypeRegistryTest {
     }
 
     @Test
-    void supportedWhitelistAndFamilies() {
+    void supportedWhitelist() {
         assertTrue(BizTypeRegistry.isSupported("device_offline"));
         assertTrue(BizTypeRegistry.isSupported("order_dispatch"));
         assertTrue(BizTypeRegistry.isSupported("login_code"));
+        assertTrue(BizTypeRegistry.isSupported("inspection_notice"));
         assertFalse(BizTypeRegistry.isSupported("tpl_manual"));
-        assertEquals(List.of("sms", "wechat", "pushplus"),
-                BizTypeRegistry.allowedFamilies("device_offline"));
-        assertEquals(List.of("sms", "wechat", "pushplus"),
-                BizTypeRegistry.allowedFamilies("order_dispatch"));
-        assertEquals(List.of("sms"), BizTypeRegistry.allowedFamilies("login_code"));
-        assertTrue(BizTypeRegistry.allowedFamilies("not_exist").isEmpty());
-        assertTrue(BizTypeRegistry.allowedFamilies(null).isEmpty());
-    }
-
-    @Test
-    void loginCodeIsSystemBuiltinOnly() {
-        assertTrue(BizTypeRegistry.isSystemBuiltin("login_code"));
-        assertFalse(BizTypeRegistry.isSystemBuiltin("device_offline"));
-        assertFalse(BizTypeRegistry.isSystemBuiltin("order_dispatch"));
+        assertFalse(BizTypeRegistry.isSupported(null));
     }
 }

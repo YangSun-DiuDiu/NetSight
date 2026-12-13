@@ -52,20 +52,3 @@ export function resetGatewayToken(id) {
     method: 'put'
   })
 }
-
-// 查看网关 PushPlus Token（脱敏）
-export function getGatewayPushplusToken(id) {
-  return request({
-    url: '/edge/gateway/' + id + '/pushplus-token',
-    method: 'get'
-  })
-}
-
-// 设置/清空网关 PushPlus Token（body: { token: '...' }，空串清空）
-export function setGatewayPushplusToken(id, token) {
-  return request({
-    url: '/edge/gateway/' + id + '/pushplus-token',
-    method: 'put',
-    data: { token: token || '' }
-  })
-}

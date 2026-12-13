@@ -51,7 +51,6 @@
       <el-table-column label="操作" align="center" width="220" class-name="small-padding fixed-width">
         <template slot-scope="scope">
           <el-button v-hasRole="['super_admin']" size="mini" type="text" icon="el-icon-key" @click="handleToken(scope.row)">Token</el-button>
-          <el-button v-hasRole="['super_admin']" size="mini" type="text" icon="el-icon-bell" @click="handlePpToken(scope.row)">推送Token</el-button>
           <el-button v-hasRole="['super_admin']" size="mini" type="text" icon="el-icon-edit" @click="handleUpdate(scope.row)">修改</el-button>
           <el-button v-hasRole="['super_admin']" size="mini" type="text" icon="el-icon-delete" @click="handleDelete(scope.row)" style="color:#f56c6c">删除</el-button>
         </template>
@@ -124,39 +123,12 @@
       </div>
     </el-dialog>
 
-    <!-- PushPlus Token 配置弹窗 -->
-    <el-dialog title="PushPlus Token · " :visible.sync="ppTokenOpen" width="560px" append-to-body :close-on-click-modal="false">
-      <el-alert
-        title="PushPlus 用于微信推送：在 pushplus.plus 注册并完成实名认证后，把你的 token 填到这里。配置后，该租户选择「推送(PushPlus)」通道的通知会自动推送给所有已关注公众号的人，无需为每个接收人单独配置。"
-        type="info"
-        :closable="false"
-        show-icon
-        style="margin-bottom: 14px"
-      />
-      <el-form label-width="110px">
-        <el-form-item label="租户名称">
-          <span>{{ ppTenantName }}</span>
-        </el-form-item>
-        <el-form-item label="当前 Token">
-          <el-input v-model="ppToken" readonly>
-            <el-button slot="append" icon="el-icon-document-copy" @click="copyPpToken">复制</el-button>
-          </el-input>
-        </el-form-item>
-        <el-form-item label="配置/更新 Token">
-          <el-input v-model="ppInput" placeholder="粘贴 pushplus 的 token，留空点清空则停用推送通道" />
-        </el-form-item>
-      </el-form>
-      <div slot="footer" class="dialog-footer">
-        <el-button type="primary" icon="el-icon-check" @click="savePpToken">保存配置</el-button>
-        <el-button type="warning" icon="el-icon-delete" @click="clearPpToken">清空 Token</el-button>
-        <el-button @click="ppTokenOpen = false">关 闭</el-button>
-      </div>
-    </el-dialog>
+
   </div>
 </template>
 
 <script>
-import { listTenant, addTenant, updateTenant, delTenant, getWebhookToken, resetWebhookToken, getPushplusToken, setPushplusToken, clearPushplusToken } from "@/api/system/tenant"
+import { listTenant, addTenant, updateTenant, delTenant, getWebhookToken, resetWebhookToken } from "@/api/system/tenant"
 
 export default {
   name: "Tenant",
@@ -182,13 +154,7 @@ export default {
       tokenTitle: "Webhook Token",
       tokenTenantName: "",
       tokenValue: "",
-      tokenTenantId: undefined,
-      // PushPlus Token 弹窗
-      ppTokenOpen: false,
-      ppTokenId: undefined,
-      ppTenantName: "",
-      ppToken: "",
-      ppInput: ""
+      tokenTenantId: undefined
     }
   },
   created() {
@@ -308,48 +274,6 @@ export default {
         this.$modal.msgError("复制失败，请手动选择复制")
       }
       document.body.removeChild(input)
-    },
-    // ---- PushPlus Token 弹窗 ----
-    handlePpToken(row) {
-      this.ppTokenId = row.id
-      this.ppTenantName = row.tenantName
-      this.ppInput = ""
-      this.ppTokenOpen = true
-      this.ppToken = "加载中..."
-      getPushplusToken(row.id).then(token => {
-        this.ppToken = token || "（未配置）"
-      }).catch(() => {
-        this.ppToken = "获取失败"
-      })
-    },
-    savePpToken() {
-      if (!this.ppInput) {
-        this.$modal.msgWarning("请输入 pushplus token")
-        return
-      }
-      setPushplusToken(this.ppTokenId, this.ppInput).then(token => {
-        this.ppToken = token || this.ppInput
-        this.ppInput = ""
-        this.$modal.msgSuccess("PushPlus Token 已配置")
-        this.getList()
-      })
-    },
-    clearPpToken() {
-      this.$modal.confirm("清空后该租户的「推送(PushPlus)」通道将停用，是否确认？").then(() => {
-        return clearPushplusToken(this.ppTokenId)
-      }).then(() => {
-        this.ppToken = "（未配置）"
-        this.ppInput = ""
-        this.$modal.msgSuccess("已清空")
-        this.getList()
-      }).catch(() => {})
-    },
-    copyPpToken() {
-      if (!this.ppToken || this.ppToken === "加载中..." || this.ppToken === "获取失败" || this.ppToken === "（未配置）") {
-        this.$modal.msgWarning("暂无可复制的 Token")
-        return
-      }
-      this.copyFallback(this.ppToken)
     },
     reset() {
       this.form = {

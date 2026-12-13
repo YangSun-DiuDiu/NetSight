@@ -71,14 +71,11 @@ public class EdgeGatewayService {
         wrapper.orderByDesc(EdgeGateway::getId);
         Page<EdgeGateway> result = edgeGatewayMapper.selectPage(page, wrapper);
         result.getRecords().forEach(g -> fillOnlineState(g, now));
-        // 敏感字段脱敏：Gateway Token / PushPlus Token 列表仅展示掩码（明文需走查看接口 + 复制）
+        // 敏感字段脱敏：Gateway Token 列表仅展示掩码（明文需走查看接口 + 复制）
         // 注：库内为密文（enc: 前缀），必须先解密再脱敏，否则掩码失去意义
         result.getRecords().forEach(g -> {
             if (StringUtils.hasText(g.getGatewayToken())) {
                 g.setGatewayToken(maskToken(tokenCrypto.decrypt(g.getGatewayToken())));
-            }
-            if (StringUtils.hasText(g.getPushplusToken())) {
-                g.setPushplusToken(maskToken(tokenCrypto.decrypt(g.getPushplusToken())));
             }
         });
         return PageResult.of(result.getTotal(), result.getRecords());
@@ -170,19 +167,6 @@ public class EdgeGatewayService {
     }
 
     /**
-     * 查看网关 PushPlus Token（脱敏：前6后4，中间 ****；未配置返回 null）
-     * 注：库内为密文，先解密再脱敏
-     */
-    public String getPushplusToken(Long id) {
-        EdgeGateway exist = edgeGatewayMapper.selectById(id);
-        if (exist == null) {
-            throw new ServiceException(ResultCode.GATEWAY_NOT_FOUND);
-        }
-        checkTenantPermission(exist.getTenantId());
-        return maskToken(tokenCrypto.decrypt(exist.getPushplusToken()));
-    }
-
-    /**
      * Token 脱敏（前6后4，中间 ****；null/短串保底）
      */
     private String maskToken(String token) {
@@ -193,30 +177,6 @@ public class EdgeGatewayService {
             return token.substring(0, 1) + "****" + token.substring(token.length() - 1);
         }
         return token.substring(0, 6) + "****" + token.substring(token.length() - 4);
-    }
-
-    /**
-     * 设置/清空网关 PushPlus Token（空串/null 视为清空；配置后该网关告警优先使用网关级 Token）
-     * 注：Token 密文落库；updateById 默认忽略 null 字段，清空必须用 UpdateWrapper 显式 SET NULL
-     */
-    public void setPushplusToken(Long id, String token) {
-        EdgeGateway exist = edgeGatewayMapper.selectById(id);
-        if (exist == null) {
-            throw new ServiceException(ResultCode.GATEWAY_NOT_FOUND);
-        }
-        checkTenantPermission(exist.getTenantId());
-        if (StringUtils.hasText(token)) {
-            EdgeGateway update = new EdgeGateway();
-            update.setId(id);
-            update.setPushplusToken(tokenCrypto.encrypt(token.trim()));
-            update.setPushplusTokenTime(LocalDateTime.now());
-            edgeGatewayMapper.updateById(update);
-        } else {
-            edgeGatewayMapper.update(null, new LambdaUpdateWrapper<EdgeGateway>()
-                    .eq(EdgeGateway::getId, id)
-                    .set(EdgeGateway::getPushplusToken, null)
-                    .set(EdgeGateway::getPushplusTokenTime, LocalDateTime.now()));
-        }
     }
 
     /**

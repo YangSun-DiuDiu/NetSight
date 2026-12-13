@@ -17,9 +17,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -32,11 +30,6 @@ import java.util.stream.Collectors;
 public class NotificationContactService {
 
     private final NotificationContactMapper contactMapper;
-
-    /** 通道类型常量 */
-    public static final String CHANNEL_SMS = "sms";
-    public static final String CHANNEL_WECHAT = "wechat";
-    public static final String CHANNEL_PUSHPLUS = "pushplus";
 
     /**
      * 管理端分页（非超管仅本租户）
@@ -126,53 +119,29 @@ public class NotificationContactService {
     }
 
     /**
-     * 按通道解析投递地址（核心：不同通道用不同字段）
+     * 按平台接收类型解析投递地址（v1.6.0）：
      * <ul>
-     *   <li>sms      → 联系人 mobile</li>
-     *   <li>wechat   → 联系人 wechatOpenid（未绑定的跳过并记 warning）</li>
-     *   <li>pushplus → 返回空列表（PushPlus 由租户 token 一对多群发，不依赖具体接收人）</li>
+     *   <li>MOBILE → 联系人 mobile</li>
+     *   <li>OPENID → 联系人 wechatOpenid（未绑定的跳过并记 warning）</li>
      * </ul>
      */
-    public List<String> resolveReceiversByChannel(List<NotificationContact> contacts, String channelType) {
-        return resolveReceiversByChannel(contacts, channelType, null);
-    }
-
-    /**
-     * 按通道解析投递地址（wechat 可带 appId 过滤，避免跨公众号 openid 串用）
-     */
-    public List<String> resolveReceiversByChannel(List<NotificationContact> contacts,
-                                                  String channelType, String appId) {
+    public List<String> resolveReceiversByType(List<NotificationContact> contacts, String receiveType) {
         if (CollectionUtils.isEmpty(contacts)) {
             return Collections.emptyList();
         }
-        if (CHANNEL_PUSHPLUS.equals(channelType)) {
-            return Collections.emptyList();
-        }
-        if (CHANNEL_SMS.equals(channelType)) {
-            return contacts.stream()
-                    .map(NotificationContact::getMobile)
-                    .filter(StringUtils::hasText)
-                    .distinct()
-                    .collect(Collectors.toList());
-        }
-        if (CHANNEL_WECHAT.equals(channelType)) {
+        if ("OPENID".equals(receiveType)) {
             List<NotificationContact> bound = contacts.stream()
                     .filter(c -> StringUtils.hasText(c.getWechatOpenid()))
-                    .filter(c -> !StringUtils.hasText(appId)
-                            || !StringUtils.hasText(c.getWechatAppId())
-                            || appId.equals(c.getWechatAppId()))
                     .toList();
-            List<String> openids = bound.stream()
+            int noOpenid = contacts.size() - bound.size();
+            if (noOpenid > 0) {
+                log.warn("[通知联系人] {} 个联系人未绑定微信openid，OPENID 通道将跳过", noOpenid);
+            }
+            return bound.stream()
                     .map(NotificationContact::getWechatOpenid)
                     .distinct()
                     .collect(Collectors.toList());
-            int noOpenid = contacts.size() - bound.size();
-            if (noOpenid > 0) {
-                log.warn("[通知联系人] {} 个联系人未绑定微信openid或appId不匹配，公众号通道将跳过", noOpenid);
-            }
-            return openids;
         }
-        // 未知通道：兜底用 mobile
         return contacts.stream()
                 .map(NotificationContact::getMobile)
                 .filter(StringUtils::hasText)
@@ -180,24 +149,7 @@ public class NotificationContactService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * openid → 绑定的 appId 映射，供 sender 标记 app_id_mismatch。
-     */
-    public Map<String, String> resolveReceiverAppIds(List<NotificationContact> contacts,
-                                                     String channelType) {
-        if (CollectionUtils.isEmpty(contacts) || !CHANNEL_WECHAT.equals(channelType)) {
-            return Collections.emptyMap();
-        }
-        Map<String, String> out = new LinkedHashMap<>();
-        for (NotificationContact c : contacts) {
-            if (StringUtils.hasText(c.getWechatOpenid()) && StringUtils.hasText(c.getWechatAppId())) {
-                out.putIfAbsent(c.getWechatOpenid(), c.getWechatAppId());
-            }
-        }
-        return out;
-    }
-
-    /** 按租户 + 手机号查联系人（含停用，用于绑定判定 0/1/多条） */
+        /** 按租户 + 手机号查联系人（含停用，用于绑定判定 0/1/多条） */
     public List<NotificationContact> listByTenantAndPhone(Long tenantId, String phone) {
         if (tenantId == null || !StringUtils.hasText(phone)) {
             return Collections.emptyList();

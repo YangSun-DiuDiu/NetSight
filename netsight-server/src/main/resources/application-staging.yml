@@ -1,4 +1,9 @@
 # 预发布/联调环境（staging）配置
-# 用途：115.159.194.149 等测试服务器——登录验证码走真实短信通道（租户 1 的“平台登录认证”实例）。
-# 与 dev 的区别：数据库/Redis/JWT/Webhook 等敏感配置全部由 nams.env 环境变量注入，不写死本文件。
-# 与 prod 的区别：不加载 ProductionMockGuard；但仍使用 RealSmsCodeSender 真实发送。
+# 用途：115.159.194.149 等测试服务器——真实发送，但渠道/模板全部来自外部消息平台。
+# 与 dev 的区别：数据库/Redis/JWT/Webhook/消息平台地址由环境变量注入，不写死本文件。
+# 与 prod 的区别：activeProfiles 不含 prod，MessagePlatformGuard 的"禁 mock"强校验不触发；但仍真实发送。
+#
+# 115 的 nams.env 需注入：
+#   MESSAGE_PLATFORM_ENABLED=true
+#   MESSAGE_PLATFORM_BASE_URL=http://10.200.0.4:8091
+#   MESSAGE_PLATFORM_MOCK=false

@@ -78,11 +78,10 @@ aes:
 
 # NetSight 业务配置
 netsight:
-  # 短信验证码：生产强制真实发送，dev/test 由 MockSmsCodeSender 接管（固定验证码见 application-dev.yml）
+  # 短信验证码：模板、签名、余额全部由消息平台管理；dev 由 MockSmsCodeSender 接管
   sms:
     expire-minutes: 5
-    # 生产真实发送：渠道管理里配置的阿里云短信实例名（登录前无租户上下文，固定查超管租户）
-    login-channel-name: ${AUTH_SMS_CHANNEL:平台登录认证}
+    # 登录前无租户上下文，固定超管租户，仅用于平台侧溯源
     login-tenant-id: ${AUTH_SMS_TENANT:1}
   # 边缘网关 WebSocket 路径
   websocket:
@@ -94,32 +93,32 @@ netsight:
     # 生产多租户：租户级 Webhook Token 优先（sys_tenant.webhook_token，服务端反查，Token 即租户身份）
     # 【安全】生产禁止默认值：未注入 WEBHOOK_TOKEN 时为空，启动校验拒绝启动（防默认密钥被伪造告警利用）
     webhook-token: ${WEBHOOK_TOKEN:}
-    # 通道发送失败重试间隔（ms），最多 3 次
-    retry-intervals: ${ALERT_RETRY_INTERVALS:1000,2000,3000}
-    channel:
-      # 短信通道（真实发送；dev/test 的模拟发送由 MockSmsCodeSender 隔离，不在此处开关）
-      sms:
-        api-url: ${SMS_API_URL:}
-        app-key: ${SMS_APP_KEY:}
-        app-secret: ${SMS_APP_SECRET:}
-      # 微信公众号通道（真实发送；dev/test 由 MockWechatMpChannelSender 接管，无 mock 开关）
-      wechat:
-        app-id: ${WECHAT_APP_ID:}
-        app-secret: ${WECHAT_APP_SECRET:}
-        template-id: ${WECHAT_TEMPLATE_ID:}
-        # 模板消息点击跳转地址（渠道实例 config_json.url 优先）
-        jump-url: ${WECHAT_JUMP_URL:http://www.netsightplus.cn/m/orders}
-        timeout-ms: ${WECHAT_TIMEOUT_MS:5000}
-        # 微信网页授权外部基址：需在公众号后台配置该域名，并由反向代理转发 /prod-api/**
-        oauth-public-base-url: ${WECHAT_OAUTH_PUBLIC_BASE_URL:https://api.netsightplus.cn/prod-api}
-        # 公共登录入口默认使用的微信服务号通道（notify_channel.id）；为空则按启用通道自动解析
-        oauth-channel-id: ${WECHAT_OAUTH_CHANNEL_ID:}
-      # PushPlus 通道（租户级 Token：云端租户管理配置 sys_tenant.pushplus_token，发送时按事件租户取用）
-      # 真实发送；dev/test 由 MockPushplusChannelSender 接管，无 mock 开关
-      pushplus:
-        api-url: ${PUSHPLUS_API_URL:https://www.pushplus.plus/send}
-        timeout-ms: 5000
-        title-prefix: ${PUSHPLUS_TITLE_PREFIX:【运维告警】}
+  # ===== 外部消息平台：全项目唯一短信出口 =====
+  # 平台单租户、无 API Key，靠 IP 白名单鉴权；NetSight 不再保存任何渠道凭证
+  message-platform:
+    enabled: ${MESSAGE_PLATFORM_ENABLED:true}
+    # 内网地址；115 测试机经 VPN 走 10.200.0.4
+    base-url: ${MESSAGE_PLATFORM_BASE_URL:http://10.200.0.4:8091}
+    send-path: /api/v1/messages
+    # 平台同步等渠道返回，实测 0.4~0.9s
+    connect-timeout-ms: 1000
+    read-timeout-ms: 8000
+    # 登录验证码用户在前台等待，读超时压到 5s
+    login-read-timeout-ms: 5000
+    max-attempts: 3
+    retry-intervals: 200,1000,3000
+    # 仅 dev/test 可开启；prod 由 MessagePlatformGuard 拒绝启动
+    mock: ${MESSAGE_PLATFORM_MOCK:false}
+    scene-catalog: classpath:message-platform-scene-catalog.yml
+    # 业务类型 → 平台场景码；租户不可选，全局唯一
+    default-scenes:
+      login_code: AUTH_SMS_CODE
+      device_offline: OPS_ALERT_TRIGGERED
+      inspection_notice: TICKET_CREATED
+      order_dispatch: WORK_ORDER_DISPATCH
+    # 终态回调（可选）：留空则发送时不带 callbackUrl
+    callback-url: ${MESSAGE_PLATFORM_CALLBACK_URL:}
+    callback-signing-secret: ${MESSAGE_PLATFORM_CALLBACK_SECRET:}
   # ===== AI 能力（阶段 1：知识库问诊）=====
   ai:
     # 总开关：false 时所有 AI 能力降级（不调用模型）

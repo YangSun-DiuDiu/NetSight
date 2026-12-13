@@ -1,0 +1,114 @@
+# 消息平台场景契约（NetSight 侧唯一来源）
+#
+# 规则：
+# 1. code 必须与平台已审核场景码完全一致，格式 ^[A-Z][A-Z0-9_]{2,63}$
+# 2. variables 必须与平台模板 variablesJson 完全一致（名称、类型、必填）
+#    平台模板 strictVariables=true，多传一个变量即 400006，少传必填即 400004
+# 3. source 为 MessageContext 变量键；取不到时使用 defaultValue，仍为空且 required 则本地失败
+# 4. 本文件只描述"平台有什么"，不描述"怎么发"；发送出口统一为 MessagePlatformClient
+scenes:
+  - code: AUTH_SMS_CODE
+    bizType: login_code
+    receiveType: MOBILE
+    description: 登录验证码（平台模板 SMS_512231197）
+    variables:
+      - name: code
+        type: STRING
+        required: true
+        source: code
+        maxLength: 8
+
+  - code: OPS_ALERT_TRIGGERED
+    bizType: device_offline
+    receiveType: MOBILE
+    description: 设备离线告警（平台模板 SMS_512755790，5 个变量全部必填）
+    variables:
+      - name: deviceName
+        type: STRING
+        required: true
+        source: device_name
+        maxLength: 60
+      - name: deviceIp
+        type: STRING
+        required: true
+        source: device_ip
+        maxLength: 40
+      - name: time
+        type: STRING
+        required: true
+        source: time
+        maxLength: 32
+      - name: location
+        type: STRING
+        required: true
+        source: location
+        defaultValue: 未登记位置
+        maxLength: 80
+      - name: tenantName
+        type: STRING
+        required: true
+        source: tenant_name
+        defaultValue: "-"
+        maxLength: 60
+
+  - code: TICKET_CREATED
+    bizType: inspection_notice
+    receiveType: MOBILE
+    description: 点检任务通知（平台模板 SMS_512780741，deviceCount 为 INT）
+    variables:
+      - name: planName
+        type: STRING
+        required: true
+        source: plan_name
+        maxLength: 60
+      - name: deviceCount
+        type: INT
+        required: true
+        source: device_count
+      - name: planDate
+        type: STRING
+        required: true
+        source: plan_date
+        maxLength: 32
+
+  # 平台侧尚未创建该场景与模板；模板变量须与本段完全一致，否则该链路按本地失败落日志
+  # 建议模板文案：【NetSight】工单{{orderNo}}：{{deviceName}} 发生{{faultDesc}}，请及时处理。
+  - code: WORK_ORDER_DISPATCH
+    bizType: order_dispatch
+    receiveType: MOBILE
+    description: 工单派单通知（待平台创建场景与阿里云模板）
+    variables:
+      - name: orderNo
+        type: STRING
+        required: true
+        source: order_no
+        maxLength: 40
+      - name: deviceName
+        type: STRING
+        required: true
+        source: device_name
+        maxLength: 60
+      - name: faultDesc
+        type: STRING
+        required: true
+        source: fault_desc
+        maxLength: 100
+
+  # 微信暂不启用：平台侧无微信渠道/场景，代码保留 OPENID 能力
+  - code: OPS_ALERT_TRIGGERED_WECHAT
+    bizType: device_offline_wechat
+    receiveType: OPENID
+    description: "[未启用] 设备离线微信通知占位"
+    variables:
+      - name: deviceName
+        type: STRING
+        required: true
+        source: device_name
+      - name: deviceIp
+        type: STRING
+        required: true
+        source: device_ip
+      - name: time
+        type: STRING
+        required: true
+        source: time

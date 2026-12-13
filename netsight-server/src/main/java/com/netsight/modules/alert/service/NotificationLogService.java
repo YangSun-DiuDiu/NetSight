@@ -30,7 +30,9 @@ public class NotificationLogService {
      * v6 新日志只写 biz_type（event_type 为 NULL），历史日志只写 event_type（biz_type 多为 NULL），
      * 两列 OR 模糊匹配保证两代数据都能按业务/事件类型筛出。
      */
-    public PageResult<NotificationLog> pageLog(long pageNum, long pageSize, String eventType, String channelType, Integer success, Long tenantId) {
+    public PageResult<NotificationLog> pageLog(long pageNum, long pageSize, String eventType, String channelType,
+                                               String sceneCode, String receiver, String errorCode,
+                                               String platformStatus, Integer success, Long tenantId) {
         Page<NotificationLog> page = new Page<>(pageNum, pageSize);
         LambdaQueryWrapper<NotificationLog> wrapper = new LambdaQueryWrapper<NotificationLog>()
                 .and(StringUtils.hasText(eventType), w -> w
@@ -38,6 +40,10 @@ public class NotificationLogService {
                         .or()
                         .like(NotificationLog::getEventType, eventType))
                 .eq(StringUtils.hasText(channelType), NotificationLog::getChannelType, channelType)
+                .like(StringUtils.hasText(sceneCode), NotificationLog::getSceneCode, sceneCode)
+                .like(StringUtils.hasText(receiver), NotificationLog::getReceiver, receiver)
+                .like(StringUtils.hasText(errorCode), NotificationLog::getErrorCode, errorCode)
+                .eq(StringUtils.hasText(platformStatus), NotificationLog::getPlatformStatus, platformStatus)
                 .eq(success != null, NotificationLog::getSuccess, success);
         if (!SecurityUtils.isSuperAdmin()) {
             wrapper.eq(NotificationLog::getTenantId, SecurityUtils.getTenantId());

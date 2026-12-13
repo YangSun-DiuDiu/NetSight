@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Token 存量明文迁移（启动时一次性执行）
  *
- * 背景：历史版本 gateway_token / webhook_token / pushplus_token 均明文落库，
+ * 背景：历史版本 gateway_token / webhook_token 均明文落库，
  * 本轮引入 TokenCrypto 后需把存量数据转为密文（enc: 前缀），保证：
  * 1. 鉴权路径（按密文查询）能匹配到存量行；
  * 2. 查看接口（decrypt）能还原明文展示。
@@ -31,9 +31,7 @@ public class TokenCryptoMigration {
     @PostConstruct
     public void migrate() {
         migrateColumn("edge_gateway", "gateway_token");
-        migrateColumn("edge_gateway", "pushplus_token");
         migrateColumn("sys_tenant", "webhook_token");
-        migrateColumn("sys_tenant", "pushplus_token");
     }
 
     private void migrateColumn(String table, String column) {

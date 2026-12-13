@@ -6,9 +6,9 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 /**
- * 通知路由规则（自动发送策略）
- * 管理员配置：事件类型（仅 device_offline）→ 接收人策略 → 绑定一个消息模板（1:1）。
- * 渠道由模板行 channel_id 决定，规则不直接选渠道。
+ * 通知路由规则（自动发送策略）。
+ * <p>管理员只配置"哪些事件要通知、通知谁"；发什么内容、走哪个渠道由外部消息平台按场景决定。
+ * <p>表内 template_id / channels_json 为历史列，代码不再读写（v1.7.0 清理）。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -21,11 +21,8 @@ public class NotificationRule extends BaseEntity {
     /** 规则名称 */
     private String ruleName;
 
-    /** 关联事件类型（v6 仅允许 device_offline） */
+    /** 关联事件类型（当前仅允许 device_offline） */
     private String eventType;
-
-    /** 绑定的消息模板ID（notification_template.id，1:1，必填） */
-    private Long templateId;
 
     /** 接收人策略 JSON（如 {"type":"fixed","contactIds":[1,2]}） */
     private String receiverStrategyJson;

@@ -30,6 +30,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
@@ -65,6 +67,7 @@ public class InspectionService {
     private final WorkOrderMapper workOrderMapper;
     private final WorkflowService workflowService;
     private final InspectionTaskDeviceMapper taskDeviceMapper;
+    private final InspectionNotifier inspectionNotifier;
 
     /** 点检任务确认审批业务类型 */
     public static final String BIZ_INSPECTION_CONFIRM = "inspection_task_confirm";
@@ -237,6 +240,7 @@ public class InspectionService {
         task.setPlanDate(targetDate);
         task.setStatus(0);
         task.setAbnormalCount(0);
+        task.setDeviceCount(targets.size());
         task.setAttemptNo(1);
         try {
             taskMapper.insert(task);
@@ -248,7 +252,30 @@ public class InspectionService {
         for (InspectionTaskDevice d : devices) {
             taskDeviceMapper.insert(d);
         }
+        // 事务提交后再发短信：平台调用失败不影响任务生成，也不占用数据库事务时间
+        notifyAfterCommit(task, targets.size());
         return 1;
+    }
+
+    /** 提交后异步通知负责人（负责人为空由 InspectionNotifier 自行跳过）。 */
+    private void notifyAfterCommit(InspectionTask task, int deviceCount) {
+        Runnable notify = () -> {
+            try {
+                inspectionNotifier.notifyAssignee(task, deviceCount);
+            } catch (Exception e) {
+                log.warn("点检任务[{}]通知提交失败: {}", task.getTaskNo(), e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notify.run();
+                }
+            });
+        } else {
+            notify.run();
+        }
     }
 
     /** 按目标设备清单组装任务-设备关联行（含设备快照） */

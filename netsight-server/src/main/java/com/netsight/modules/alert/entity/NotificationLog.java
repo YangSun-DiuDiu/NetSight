@@ -73,4 +73,33 @@ public class NotificationLog extends BaseEntity {
 
     /** 重试次数 */
     private Integer retryCount;
+
+    // ===== v1.6.0 外部消息平台接入 =====
+
+    /** 平台场景码（AUTH_SMS_CODE 等） */
+    private String sceneCode;
+
+    /** 接收人（一行一个：手机号或 openid） */
+    private String receiver;
+
+    /** 接收类型：MOBILE / OPENID */
+    private String receiveType;
+
+    /** 平台消息ID（与 thirdPartyMsgId 同值，语义更明确） */
+    private String platformMessageId;
+
+    /** 平台受理状态：SUCCESS / ACCEPTED / FAILED_RETRYABLE / DUPLICATE */
+    private String platformStatus;
+
+    /** 平台错误码（400004 等）或本地错误码（LOCAL_VAR_MISSING/MP_TIMEOUT） */
+    private String errorCode;
+
+    /** 平台 HTTP 状态码 */
+    private Integer httpStatus;
+
+    /** 平台请求报文快照 */
+    private String requestJson;
+
+    /** 平台响应报文快照 */
+    private String responseJson;
 }

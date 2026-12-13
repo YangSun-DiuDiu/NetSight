@@ -89,24 +89,4 @@ public class EdgeGatewayController {
     public R<Map<String, String>> resetToken(@PathVariable Long id) {
         return R.ok(Map.of("gatewayToken", edgeGatewayService.resetToken(id)));
     }
-
-    /**
-     * 查看网关 PushPlus Token（脱敏显示；未配置返回 null）
-     */
-    @GetMapping("/{id}/pushplus-token")
-    @PreAuthorize("hasRole('super_admin') or hasRole('tenant_admin')")
-    public R<Map<String, String>> getPushplusToken(@PathVariable Long id) {
-        return R.ok(java.util.Collections.singletonMap("pushplusToken", edgeGatewayService.getPushplusToken(id)));
-    }
-
-    /**
-     * 设置/清空网关 PushPlus Token（body {"token":"..."}，空串清空；配置后该网关告警优先用网关级 Token）
-     */
-    @PutMapping("/{id}/pushplus-token")
-    @PreAuthorize("hasRole('super_admin') or hasRole('tenant_admin')")
-    @Log(module="边缘网关", action="配置PushPlus Token")
-    public R<Void> setPushplusToken(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        edgeGatewayService.setPushplusToken(id, body.get("token"));
-        return R.ok();
-    }
 }

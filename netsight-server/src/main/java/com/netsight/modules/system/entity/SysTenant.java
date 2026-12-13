@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 /**
  * 租户实体
  * 对应表 sys_tenant（系统公共表，不参与租户过滤）
+ * <p>pushplus_token / pushplus_token_time 为历史列（推送凭证已统一收归外部消息平台），
+ * 实体不再映射，v1.7.0 清理。
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
@@ -36,10 +38,4 @@ public class SysTenant extends BaseEntity {
 
     /** Webhook Token 生成/重置时间 */
     private LocalDateTime webhookTokenTime;
-
-    /** PushPlus 通知 Token（租户级，云平台租户管理配置；PushPlus 通道发送时按租户取用） */
-    private String pushplusToken;
-
-    /** PushPlus Token 配置/更新/清空时间 */
-    private LocalDateTime pushplusTokenTime;
 }

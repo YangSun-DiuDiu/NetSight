@@ -13,13 +13,14 @@ import com.netsight.modules.alert.entity.EventRecord;
 import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.entity.NotificationLog;
 import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.event.AlertEvent;
 import com.netsight.modules.alert.mapper.EventRecordMapper;
-import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.alert.message.BizTypeRegistry;
 import com.netsight.modules.alert.message.MessageContext;
 import com.netsight.modules.alert.message.MessageDispatchService;
+import com.netsight.modules.message.scene.LocalSceneException;
+import com.netsight.modules.message.scene.SceneDefinition;
+import com.netsight.modules.message.scene.SceneResolver;
 import com.netsight.modules.system.entity.SysTenant;
 import com.netsight.modules.system.mapper.SysTenantMapper;
 import lombok.RequiredArgsConstructor;
@@ -70,16 +71,16 @@ public class EventCenterService {
     private final ObjectMapper objectMapper;
     private final SysTenantMapper tenantMapper;
     private final NotificationContactService contactService;
-    /** 统一消息派发服务：按规则模板单次派发的唯一入口。 */
+    /** 统一消息派发服务：调用外部消息平台的唯一入口。 */
     private final MessageDispatchService dispatchService;
+    /** 业务类型 → 平台场景解析。 */
+    private final SceneResolver sceneResolver;
     /**
      * 自身代理（@Async 走 Spring AOP 代理，同类内部调用 this.asyncProcess() 会绕过代理导致同步执行）：
      * receiveEvent 必须通过代理调用 asyncProcess，才能落到 eventExecutor 线程池异步处理，
      * 否则 /alert/push 会阻塞到通知发送完成（PushPlus 重试时可达 10s+，导致边缘网关请求超时重复补传）。
      */
     private final ObjectProvider<EventCenterService> selfProvider;
-    /** 规则绑定模板加载（异步线程无租户上下文，使用 @InterceptorIgnore 方法并显式校验租户） */
-    private final NotificationTemplateMapper templateMapper;
 
     /**
      * 事件统一接入（同步入库，异步处理，不阻塞业务）
@@ -186,15 +187,15 @@ public class EventCenterService {
             }
             NotificationRule rule = matched.get(0);
 
-            // 3. 先校验规则绑定模板（失效则落失败日志，不写去重键，便于管理员修复后重试）
+            // 3. 先解析平台场景（未配置则落失败日志、不写去重键，便于配置后重试）
             MessageContext ctx = buildMessageContext(event, bizType, rule);
-            NotificationTemplate template = rule.getTemplateId() == null ? null
-                    : templateMapper.selectByIdIgnoreTenant(rule.getTemplateId(), event.getTenantId()); // R12 两参
-            if (!isUsableBoundTemplate(template, event.getTenantId())) {
-                String reason = "规则绑定的模板不存在、跨租户、已停用或未配置渠道实例";
-                dispatchService.recordFailure(ctx, reason);
+            SceneDefinition scene;
+            try {
+                scene = sceneResolver.require(bizType);
+            } catch (LocalSceneException e) {
+                dispatchService.recordFailure(ctx, null, e.getCode(), e.getMessage());
                 markEvent(eventId, "failed", rule.getId(), rule.getRuleName());
-                log.warn("事件[{}]规则[{}]绑定模板失效：{}", eventId, rule.getId(), reason);
+                log.warn("事件[{}]规则[{}]无可用场景：{}", eventId, rule.getId(), e.getMessage());
                 return;
             }
 
@@ -215,8 +216,8 @@ public class EventCenterService {
                 return;
             }
 
-            // 6. 按规则绑定的模板行单次派发（D1：规则→模板→渠道 1:1:1，不遍历多模板）
-            List<NotificationLog> logs = dispatchService.dispatchWithTemplate(ctx, template, contacts);
+            // 6. 按场景逐人派发到外部消息平台
+            List<NotificationLog> logs = dispatchService.dispatch(ctx, scene, contacts);
 
             // 7. 状态回写
             long failCount = logs.stream().filter(l -> l.getSuccess().equals(0)).count();
@@ -240,15 +241,6 @@ public class EventCenterService {
             log.error("事件[{}]异步处理异常: {}", eventId, e.getMessage(), e);
             markEvent(eventId, "failed", null, null);
         }
-    }
-
-    /** 规则绑定模板必须：存在、同租户、启用、已绑渠道实例、业务类型为 device_offline。 */
-    private boolean isUsableBoundTemplate(NotificationTemplate tpl, Long tenantId) {
-        return tpl != null
-                && tenantId != null && tenantId.equals(tpl.getTenantId())
-                && tpl.getEnabled() != null && tpl.getEnabled() == 1
-                && tpl.getChannelId() != null
-                && BizTypeRegistry.DEVICE_OFFLINE.equals(tpl.getTemplateCode());
     }
 
     /**

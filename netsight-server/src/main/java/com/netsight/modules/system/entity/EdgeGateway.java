@@ -32,12 +32,6 @@ public class EdgeGateway extends BaseEntity {
     /** 接入Token（网关上报鉴权，仅展示一次/可重置） */
     private String gatewayToken;
 
-    /** PushPlus Token（网关级，发送优先级高于租户级；配置入口在边缘网关管理页） */
-    private String pushplusToken;
-
-    /** PushPlus Token 配置时间 */
-    private LocalDateTime pushplusTokenTime;
-
     /** 上行链路类型：wired/wifi/4g5g */
     private String linkType;
 

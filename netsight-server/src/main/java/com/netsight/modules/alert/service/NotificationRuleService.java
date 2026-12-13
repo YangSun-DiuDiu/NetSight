@@ -7,9 +7,7 @@ import com.netsight.common.core.ResultCode;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.entity.NotificationTemplate;
 import com.netsight.modules.alert.mapper.NotificationRuleMapper;
-import com.netsight.modules.alert.mapper.NotificationTemplateMapper;
 import com.netsight.modules.alert.message.BizTypeRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,7 +27,6 @@ import java.util.List;
 public class NotificationRuleService {
 
     private final NotificationRuleMapper ruleMapper;
-    private final NotificationTemplateMapper templateMapper;
 
     /**
      * 分页查询规则（租户隔离）
@@ -62,7 +59,6 @@ public class NotificationRuleService {
             rule.setTenantId(SecurityUtils.getTenantId());
         }
         validateEventType(rule.getEventType());
-        validateTemplateBinding(rule.getTenantId(), rule.getTemplateId());
         validateDuplicateEnabled(rule.getTenantId(), rule.getEventType(), null);
         if (rule.getEnabled() == null) {
             rule.setEnabled(1);
@@ -80,7 +76,6 @@ public class NotificationRuleService {
         }
         checkTenantPermission(exist.getTenantId());
         validateEventType(rule.getEventType());
-        validateTemplateBinding(exist.getTenantId(), rule.getTemplateId());
         validateDuplicateEnabled(exist.getTenantId(), rule.getEventType(), rule.getId());
         // 【加固】强制租户一致：updateById 时即使请求体带 tenantId 也不允许改归属
         rule.setTenantId(exist.getTenantId());
@@ -127,30 +122,6 @@ public class NotificationRuleService {
     private void validateEventType(String eventType) {
         if (!BizTypeRegistry.DEVICE_OFFLINE.equals(eventType)) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "当前仅支持设备离线通知规则");
-        }
-    }
-
-    /** 规则必须绑定本租户、启用、已绑渠道实例的 device_offline 模板。 */
-    private void validateTemplateBinding(Long tenantId, Long templateId) {
-        if (templateId == null) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "请选择绑定的消息模板");
-        }
-        if (tenantId == null) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "无法确定规则所属租户");
-        }
-        // R12：selectByIdIgnoreTenant 为两参 (id, tenantId)，SQL 显式带租户等值；调用方仍校验返回行
-        NotificationTemplate tpl = templateMapper.selectByIdIgnoreTenant(templateId, tenantId);
-        if (tpl == null || !tenantId.equals(tpl.getTenantId())) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "绑定的模板不存在或不属于当前租户");
-        }
-        if (!BizTypeRegistry.DEVICE_OFFLINE.equals(tpl.getTemplateCode())) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "规则只能绑定设备离线通知模板");
-        }
-        if (tpl.getEnabled() == null || tpl.getEnabled() != 1) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "绑定的模板已停用，请启用后再保存规则");
-        }
-        if (tpl.getChannelId() == null) {
-            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "绑定的模板未配置渠道实例");
         }
     }
 

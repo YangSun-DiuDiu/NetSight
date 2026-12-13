@@ -4,7 +4,6 @@ import com.netsight.common.core.R;
 import com.netsight.framework.aspectj.Log;
 import com.netsight.modules.alert.entity.NotificationContact;
 import com.netsight.modules.alert.service.NotificationContactService;
-import com.netsight.modules.alert.service.NotifyChannelService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -17,6 +16,7 @@ import java.util.Map;
 /**
  * 微信公众号 OAuth 与联系人绑定端点。
  * /wechat/oauth/** 免登录；/alert/contact/** 绑定操作需登录态与联系人权限。
+ * 凭据统一取 sys_config（微信授权配置页维护），不再按通知渠道解析。
  */
 @RestController
 @RequiredArgsConstructor
@@ -24,13 +24,11 @@ public class WechatOAuthController {
 
     private final WechatOAuthService oauthService;
     private final NotificationContactService contactService;
-    private final NotifyChannelService notifyChannelService;
 
     /** 登录前静默授权入口：仅允许 login 模式，bind 模式必须走管理端 bind-url。 */
     @GetMapping("/wechat/oauth/start")
-    public ResponseEntity<Void> start(@RequestParam(defaultValue = "/m/login") String redirect,
-                                      @RequestParam(required = false) Long channelId) {
-        String url = oauthService.start(redirect, "login", null, channelId, null).getUrl();
+    public ResponseEntity<Void> start(@RequestParam(defaultValue = "/m/login") String redirect) {
+        String url = oauthService.start(redirect, "login", null, null).getUrl();
         return redirect(url);
     }
 
@@ -43,13 +41,10 @@ public class WechatOAuthController {
     /** 管理端生成联系人绑定二维码。 */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('alert:contact:edit')")
     @GetMapping("/alert/contact/{id}/wechat/bind-url")
-    public R<Map<String, String>> bindUrl(@PathVariable Long id,
-                                          @RequestParam(required = false) Long channelId) {
+    public R<Map<String, String>> bindUrl(@PathVariable Long id) {
         NotificationContact contact = contactService.getByIdChecked(id);
-        Long chId = channelId != null ? channelId
-                : notifyChannelService.requireTenantWechatChannelId(contact.getTenantId());
         WechatOAuthService.StartResult result = oauthService.start(
-                "/alert/contact", "bind", id, chId, contact.getTenantId());
+                "/alert/contact", "bind", id, contact.getTenantId());
         return R.ok(Map.of("url", result.getUrl(), "ticket", result.getTicket() == null ? "" : result.getTicket()));
     }
 

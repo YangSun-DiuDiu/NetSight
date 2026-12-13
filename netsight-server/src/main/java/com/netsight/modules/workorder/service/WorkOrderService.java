@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -58,7 +59,17 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class WorkOrderService {
 
-    private static final DateTimeFormatter NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** 工单编号日期段格式：yyMMdd（如 261213），与租户段、日内序列拼接 */
+    private static final DateTimeFormatter ORDER_DAY_FMT = DateTimeFormatter.ofPattern("yyMMdd");
+
+    /** 工单编号日内序列 Redis 前缀：维度 = 租户 + 日期（key 形如 netsight:wo:seq:34:261213） */
+    private static final String ORDER_SEQ_PREFIX = "netsight:wo:seq:";
+
+    /** 日内序列 key 过期时间（小时）：按日换新 key，旧 key 到期自动清理 */
+    private static final long ORDER_SEQ_TTL_HOURS = 48L;
+
+    /** 编号冲突最大重试次数（Redis 序列正常时不触发，仅降级随机/极端并发兜底） */
+    private static final int ORDER_NO_MAX_RETRY = 5;
 
     /** 自动派单轮询游标 Redis 前缀：维度 = 租户 + 事件类型 */
     private static final String DISPATCH_CURSOR_PREFIX = "netsight:dispatch:cursor:";
@@ -181,7 +192,7 @@ public class WorkOrderService {
     @Transactional(rollbackFor = Exception.class)
     public Long addOrder(WorkOrder order, Long tenantId) {
         order.setTenantId(tenantId);
-        order.setOrderNo(genNo("WO"));
+        order.setOrderNo(generateOrderNo(tenantId));
         if (order.getSourceType() == null) {
             order.setSourceType("manual");
         }
@@ -268,7 +279,7 @@ public class WorkOrderService {
         }
         WorkOrder order = new WorkOrder();
         order.setTenantId(event.getTenantId());
-        order.setOrderNo(genNo("WO"));
+        order.setOrderNo(generateOrderNo(event.getTenantId()));
         order.setSourceType("event");
         order.setEventId(event.getId());
         order.setDeviceCode(event.getDeviceIp());
@@ -665,9 +676,51 @@ public class WorkOrderService {
         recordMapper.insert(record);
     }
 
-    /** 编号生成：前缀 + yyyyMMddHHmmss + 4位随机 */
-    private String genNo(String prefix) {
-        return prefix + LocalDateTime.now().format(NO_FMT) + ThreadLocalRandom.current().nextInt(1000, 10000);
+    /**
+     * 生成工单业务编号（v1.7.0 缩短并前置租户段）。
+     *
+     * <p>格式：{@code {租户ID}-WO{yyMMdd}{4位日内序列}}，例：租户 34 在 2026-12-13 第 1 单 → {@code 34-WO2612130001}。
+     * <ul>
+     *   <li>租户段取 sys_tenant 主键 tenant_id 并置于最前，跨租户编号天然不重复，与唯一索引 uk_order_no(tenant_id, order_no) 对齐；</li>
+     *   <li>日期段 yyMMdd 去掉世纪与时分秒（工单另有 create_time），序列为租户内当日递增，Redis INCR 原子发号、多实例安全；</li>
+     *   <li>Redis 不可用时降级为 4 位随机后缀，并在 insert 前按 (tenant_id, order_no) 查库去重，最多重试 {@value #ORDER_NO_MAX_RETRY} 次；</li>
+     *   <li>历史 20 位编号（WO+yyyyMMddHHmmss+4位随机）不迁移，新老格式共存；前端、短信模板变量、审批 bizId、备件关联均按字符串透传，不解析格式。</li>
+     * </ul>
+     */
+    private String generateOrderNo(Long tenantId) {
+        String tenantPart = tenantId == null ? "0" : tenantId.toString();
+        String day = LocalDateTime.now().format(ORDER_DAY_FMT);
+        for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
+            long seq = nextOrderSeq(tenantId, day);
+            String orderNo = tenantPart + "-WO" + day + String.format("%04d", seq);
+            Long exists = orderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
+                    .eq(WorkOrder::getTenantId, tenantId)
+                    .eq(WorkOrder::getOrderNo, orderNo));
+            if (exists == null || exists == 0L) {
+                return orderNo;
+            }
+            log.warn("工单编号[{}]已存在，第 {} 次重新发号（tenantId={}）", orderNo, attempt, tenantId);
+        }
+        throw new ServiceException(500, "工单编号生成冲突，请稍后重试");
+    }
+
+    /**
+     * 取租户当日下一个序号：优先 Redis INCR（key 首次创建时设置过期），Redis 异常时降级为 4 位随机数。
+     */
+    private long nextOrderSeq(Long tenantId, String day) {
+        String key = ORDER_SEQ_PREFIX + tenantId + ":" + day;
+        try {
+            Long seq = redisTemplate.opsForValue().increment(key);
+            if (seq != null && seq > 0L) {
+                if (seq == 1L) {
+                    redisTemplate.expire(key, Duration.ofHours(ORDER_SEQ_TTL_HOURS));
+                }
+                return seq;
+            }
+        } catch (Exception e) {
+            log.warn("工单编号序列 Redis 自增失败，降级随机后缀 key={}: {}", key, e.getMessage());
+        }
+        return ThreadLocalRandom.current().nextInt(1000, 10000);
     }
 
     /** 当前登录用户名（未登录返回系统） */

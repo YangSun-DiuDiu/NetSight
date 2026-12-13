@@ -106,7 +106,16 @@
 
     <!-- 工单列表 -->
     <el-table border v-loading="loading" :data="orderList">
-      <el-table-column label="工单编号" prop="orderNo" width="300" show-overflow-tooltip  align="center"/>
+      <el-table-column label="工单编号" prop="orderNo" width="200" align="center">
+        <template slot-scope="scope">
+          <div class="order-no-cell">
+            <span class="order-no-text" :title="scope.row.orderNo">{{ scope.row.orderNo }}</span>
+            <el-tooltip content="复制编号" placement="top" :open-delay="300">
+              <i class="el-icon-document-copy order-no-copy" @click="copyOrderNo(scope.row.orderNo)"></i>
+            </el-tooltip>
+          </div>
+        </template>
+      </el-table-column>
       <el-table-column label="来源" width="120" align="center">
         <template slot-scope="scope">
           <el-tag size="mini" :type="sourceTagType(scope.row.sourceType)">
@@ -298,7 +307,12 @@
     <el-dialog title="工单详情" :visible.sync="detailOpen" width="720px" append-to-body :close-on-click-modal="false">
       <template v-if="detail.order">
         <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="工单编号">{{ detail.order.orderNo }}</el-descriptions-item>
+          <el-descriptions-item label="工单编号">
+            <span class="order-no-detail">{{ detail.order.orderNo }}</span>
+            <el-tooltip content="复制编号" placement="top" :open-delay="300">
+              <i class="el-icon-document-copy order-no-copy" @click="copyOrderNo(detail.order.orderNo)"></i>
+            </el-tooltip>
+          </el-descriptions-item>
           <el-descriptions-item label="工单状态">
             <el-tag size="mini" :type="statusType(detail.order.status)">{{ detail.order.statusText }}</el-tag>
           </el-descriptions-item>
@@ -438,23 +452,24 @@ export default {
         return []
       }
     },
-    // 故障描述字数（与平台短信变量 maxLength 口径一致，按字符计）
+    // 故障描述字数（与阿里云短信模板单变量上限 35 字口径一致，按字符计；20 字为计费/阅读建议值）
     descLength() {
       return (this.form.description || '').length
     },
     descHintClass() {
-      if (this.descLength > 50) return 'is-danger'
+      // 阿里云渠道实测 faultDesc 单变量上限 35（isv.PARAM_LENGTH_LIMIT），后端按 35 截断；20 字为建议值
+      if (this.descLength > 35) return 'is-danger'
       if (this.descLength > 20) return 'is-warning'
       return 'is-normal'
     },
     descHintText() {
-      if (this.descLength > 50) {
-        return '已超过短信变量上限 50 字，派单短信仅发送前 50 字，建议精简'
+      if (this.descLength > 35) {
+        return '已超过渠道单变量上限 35 字，派单短信仅发送前 35 字，建议精简'
       }
       if (this.descLength > 20) {
-        return '已超过建议长度，短信将按多段计费，建议控制在 20 字以内'
+        return '已超过建议长度，短信将按多段计费；渠道上限 35 字，建议控制在 20 字以内'
       }
-      return '派单短信建议 20 字以内，超出将按多段计费（平台上限 50 字）'
+      return '派单短信建议 20 字以内，超出将按多段计费（渠道单变量上限 35 字）'
     }
   },
   methods: {
@@ -568,6 +583,43 @@ export default {
         })
       })
     },
+    // 复制工单编号：优先 Clipboard API，非安全上下文/旧浏览器降级 execCommand
+    copyOrderNo(no) {
+      if (!no) {
+        this.$modal.msgWarning('暂无工单编号')
+        return
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(no).then(() => {
+          this.$modal.msgSuccess('工单编号已复制')
+        }).catch(() => {
+          this.copyOrderNoFallback(no)
+        })
+      } else {
+        this.copyOrderNoFallback(no)
+      }
+    },
+    copyOrderNoFallback(text) {
+      const input = document.createElement('input')
+      input.value = text
+      input.style.position = 'fixed'
+      input.style.top = '-9999px'
+      input.style.opacity = '0'
+      document.body.appendChild(input)
+      input.select()
+      try {
+        // 必须校验返回值：非安全上下文/后台无用户激活时 execCommand 可能返回 false 且不抛异常
+        const ok = document.execCommand('copy')
+        if (ok) {
+          this.$modal.msgSuccess('工单编号已复制')
+        } else {
+          this.$modal.msgError('复制失败，请手动选择编号复制')
+        }
+      } catch (e) {
+        this.$modal.msgError('复制失败，请手动选择编号复制')
+      }
+      document.body.removeChild(input)
+    },
     handleDetail(row) {
       this.detailOpen = true
       this.detail = {}
@@ -619,6 +671,19 @@ export default {
 .search-form { margin-bottom: 4px; }
 .mb8 { margin-bottom: 10px; }
 .sub-text { color: #909399; font-size: 12px; }
+.order-no-cell { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.order-no-text {
+  min-width: 0; flex: 0 1 auto;
+  font-family: Consolas, Monaco, "Courier New", monospace;
+  font-size: 12px; color: #303133;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.order-no-detail {
+  font-family: Consolas, Monaco, "Courier New", monospace;
+  font-size: 13px; color: #303133; margin-right: 6px;
+}
+.order-no-copy { color: #909399; cursor: pointer; font-size: 14px; flex: none; }
+.order-no-copy:hover { color: #205CF5; }
 .knowledge-item {
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 6px;
   background: #F8FAFC; border: 1px solid #EEF2F7; border-radius: 6px; cursor: pointer;

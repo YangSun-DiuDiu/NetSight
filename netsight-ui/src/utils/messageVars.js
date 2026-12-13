@@ -60,7 +60,7 @@ export const FALLBACK_VARIABLES = [
   { varName: 'event_title', varType: 'string', required: 0, example: '设备离线告警', description: '事件标题' },
   { varName: 'content', varType: 'string', required: 0, example: '示例告警内容', description: '事件正文' },
   { varName: 'time', varType: 'datetime', required: 0, example: '2026-12-05 10:00:00', description: '事件发生时间' },
-  { varName: 'order_no', varType: 'string', required: 0, example: 'WO20261205001', description: '工单编号' },
+  { varName: 'order_no', varType: 'string', required: 0, example: '34-WO2612130001', description: '工单编号（租户ID-WO年月日+日内序列）' },
   { varName: 'repairer_name', varType: 'string', required: 0, example: '张工', description: '维修人员姓名' },
   { varName: 'device_location', varType: 'string', required: 0, example: '一楼机房', description: '设备/工单所在位置' },
   { varName: 'tenant_name', varType: 'string', required: 0, example: '测试租户', description: '所属租户名称' },
@@ -89,7 +89,7 @@ function fallbackValue(varName, varType) {
   if (name.includes('time') || name.includes('date')) return formatNow()
   if (name.includes('location') || name.includes('addr')) return '一楼机房'
   if (name.includes('repairer')) return '张工'
-  if (name.includes('order') || name.includes('_no')) return 'WO20261205001'
+  if (name.includes('order') || name.includes('_no')) return '34-WO2612130001'
   if (name.includes('severity') || name.includes('level')) return '一般'
   if (varType === 'number' || varType === 'int' || varType === 'integer') return 1
   if (varType === 'boolean') return 'true'

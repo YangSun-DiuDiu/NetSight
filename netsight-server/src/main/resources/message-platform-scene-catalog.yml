@@ -87,6 +87,7 @@ scenes:
         type: STRING
         required: true
         source: order_no
+        # 工单编号 v1.7.0 起为 {租户ID}-WO{yyMMdd}{4位日内序列}（如 34-WO2612130001，约15位）；历史 20 位编号仍可能出现，32 上限兼容新旧格式
         maxLength: 32
       - name: deviceName
         type: STRING

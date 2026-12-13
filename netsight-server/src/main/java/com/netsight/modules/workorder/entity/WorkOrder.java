@@ -20,7 +20,7 @@ public class WorkOrder extends BaseEntity {
     /** 所属租户 */
     private Long tenantId;
 
-    /** 工单编号 WO+时间戳+随机 */
+    /** 工单编号：{租户ID}-WO{yyMMdd}{4位日内序列}，如 34-WO2612130001；历史为 WO+14位时间+4位随机 */
     private String orderNo;
 
     /** 来源 event告警/manual手动 */

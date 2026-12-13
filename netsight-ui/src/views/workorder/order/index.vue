@@ -215,7 +215,16 @@
           </el-col>
         </el-row>
         <el-form-item label="故障描述">
-          <el-input v-model="form.description" type="textarea" :rows="3" placeholder="故障现象描述" />
+          <el-input
+            v-model="form.description"
+            type="textarea"
+            :rows="3"
+            placeholder="故障现象描述（派单短信建议 20 字以内）"
+          />
+          <div class="desc-hint" :class="descHintClass">
+            <span class="desc-hint-text">{{ descHintText }}</span>
+            <span class="desc-hint-count">{{ descLength }}/20</span>
+          </div>
         </el-form-item>
       </el-form>
       <div slot="footer" class="dialog-footer">
@@ -428,6 +437,24 @@ export default {
       } catch (e) {
         return []
       }
+    },
+    // 故障描述字数（与平台短信变量 maxLength 口径一致，按字符计）
+    descLength() {
+      return (this.form.description || '').length
+    },
+    descHintClass() {
+      if (this.descLength > 50) return 'is-danger'
+      if (this.descLength > 20) return 'is-warning'
+      return 'is-normal'
+    },
+    descHintText() {
+      if (this.descLength > 50) {
+        return '已超过短信变量上限 50 字，派单短信仅发送前 50 字，建议精简'
+      }
+      if (this.descLength > 20) {
+        return '已超过建议长度，短信将按多段计费，建议控制在 20 字以内'
+      }
+      return '派单短信建议 20 字以内，超出将按多段计费（平台上限 50 字）'
     }
   },
   methods: {
@@ -605,4 +632,14 @@ export default {
   gap: 8px; margin-bottom: 8px;
 }
 .repair-photo-item { width: 100%; height: 90px; border-radius: 4px; border: 1px solid #EEF2F7; }
+.desc-hint {
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  width: 100%; margin-top: 4px; font-size: 12px; line-height: 1.5;
+}
+.desc-hint-text { color: #909399; }
+.desc-hint-count { color: #909399; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.desc-hint.is-warning .desc-hint-text,
+.desc-hint.is-warning .desc-hint-count { color: #E6A23C; }
+.desc-hint.is-danger .desc-hint-text,
+.desc-hint.is-danger .desc-hint-count { color: #F56C6C; }
 </style>

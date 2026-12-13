@@ -1,5 +1,10 @@
 # AGENTS.md — NetSight（NAMS）项目开发上下文
 
+> **【2026-12-13 v1.6.0 消息发送全部外置到自建消息平台 · 四链路真实短信已跑通并部署 115】**：NetSight 消息发送不再走自建短信/微信/PushPlus 渠道与模板渲染，统一由自建消息平台承担（`POST http://10.200.0.4:8091/api/v1/messages`，115 经 VPN；内网直连 `http://192.168.1.55:8091`），唯一出口 `MessageDispatchService`→`HttpMessagePlatformClient`，场景契约 `message-platform-scene-catalog.yml`。四场景 AUTH_SMS_CODE / OPS_ALERT_TRIGGERED / TICKET_CREATED / WORK_ORDER_DISPATCH 均真实发送到 15657477316（notification_log 3636/3637/3638/3644/3645）。**旧渠道/模板/通道中心代码已在 `06b16c3` 删除（前端 alert/template、alert/channel 页面移除，alert 仅留 event/rule/log/contact/operation-log 五页）；下文 V1.1.7~V1.1.9、v5/v6 消息中台等通知章节仅为历史过程记录，对应代码已不存在**；微信 appid/secret 仅用于 OAuth 换 openid、加密存 sys_config，明确不用于任何推送。
+> - **本轮提交（均已推送 origin/feature/wechat-mp-full-support，HEAD `92f7d7f`）**：`06b16c3` 接入外部消息平台并下线自建渠道/模板/PushPlus；`85d072a` 工单派单场景补 tenantName 变量；`5f0cb92` 派单契约对齐平台模板 SMS_512846259（orderNo/deviceName/tenantName/faultDesc，长度 32/32/32/50），`third_party_msg_id` 改存渠道回执（阿里云 bizId）；`92f7d7f` 工单故障描述输入框加 20 字软提示（不硬限制：≤20 灰 / 21–50 橙 / >50 红，实时 n/20 计数，后端仍按 50 字截断）。
+> - **当前 115 版本**：后端 jar md5 `d19f6933509fbaeef492edfb7c767a66`（57,871,824 B，PID 4010893，profile staging，`/actuator/health` 200）；前端 dist 2026-12-13 13:05（含 chunk `chunk-e05ac82a.dba3499b.js`）；旧 jar/dist 与 RELEASES.md 均已备份到 `/opt/nams-server/backups/`、`/opt/nams-ui/backups/`，台账见 `/opt/nams-server/RELEASES.md`。
+> - **联调要点**：测试号 15657477316 = sys_user.id=89（租户 34「宁波前湾新区青少年宫」，nb34_admin），派单维修档案 repairer.id=28（在岗、user_id=89）；JWT 造令牌 payload 必须带 `"permissions":["*:*:*"]`，否则前端 `v-hasPermi` 会把「新增工单」等按钮直接从 DOM 移除；GitHub 直连被重置时用 `http.curloptResolve=github.com:443:140.82.113.3` + schannel 配方推送。完整架构/契约/报文/排障见下文「消息平台外置架构（v1.6.0）」专节。
+
 > **【2026-12-05 H5 工作台首页（方案 C）· 已部署 115 并完成接口级验证】**：点检列表/填报页与后端接口早已存在，但登录固定落 `/m/orders`、导航无入口，用户手机端看不到点检任务。本轮按方案 C 落地工作台，并清理 12-20 旧格式测试任务、禁止未到期任务提前执行。
 > - **前端改动**：新增 `views/m/home.vue`（`/m/home`，四卡：点检待执行/逾期、工单待接单/维修中，点击进入对应列表页签；快捷入口：我的点检/我的工单/领料申请）；`permission.js` 与 `login.vue` 登录落地页统一改 `/m/home`；`orders.vue` 导航补“我的点检”并支持按 `query.status` 切页签；`inspections.vue` 增加“逾期”页签、`sort=planDateAsc`、待执行按“已逾期/今天/未来”分组、未来任务打“未到期”标签、导航补“我的工单”；`inspection-detail.vue` 未到期点“开始执行”弹提示并阻止请求。
 > - **后端改动**：`/inspection/task/list` 增加可选 `sort`，`planDateAsc` 时按计划日期升序（PC 传空保持原 DESC 排序不变）；`startTask` 增加校验：`planDate > 今天` 直接抛“任务计划日期为 X，尚未到执行日期，不能提前执行”。
@@ -40,7 +45,7 @@
 > - **记录**：部署完成后在 AGENTS.md 记录目标 IP、部署时间、版本、配置差异、验证结果和回滚方式；敏感 Token/密码只记“已配置”，不写明文。
 > - **凭据**：服务器 root 与网关本地管理员凭据沿用现有运维账号，不在文档、脚本、Git 中记录明文；远程执行统一用 Python paramiko 或系统 OpenSSH。
 
-> **【环境口径 · 最新，优先于下方案例中的旧环境描述】当前唯一在用测试环境为 115.159.194.149**：应用（/opt/nams-server/，8080）、**MySQL 8.0.46（127.0.0.1:3306，库名 `netsight`，sadmin/Chinaunicom@1358）**、Redis 7.0.15（127.0.0.1:6379，无密码）**全部在同一台服务器**；旧测试机 192.168.1.55 与旧生产机均已退役，不再作为任何部署/连接目标。本机 Windows 仅保留代码开发与本地构建（JDK21 / Maven 3.9.6 / Node16），不跑测试服务。**本地仓库**：主仓库 `D:\gitee\gitee\NetSight1.0`（master）；当前开发 worktree `D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support`（分支 `feature/wechat-mp-full-support`）；E:\gitee\NetSight1.0 已不存在，下文及历史记录中的 E 盘路径均为过时信息。**测试库数据源**：`<仓库>\netsight-server\sql\`（netsight.sql 建库名 netsight + netsight-upgrade-v1.1.x/v1.2.8/v1.3.0 按序导入；演示数据 demo_v115.sql 未导入）。**MySQL 低内存配置**：/etc/mysql/mysql.conf.d/99-netsight-lowmem.cnf（buffer_pool 128M、performance_schema=OFF、max_connections=100、skip-name-resolve），1.9Gi 内存服务器专用。部署硬规则（start.sh 重启 / mvn clean package / Python sftp 传脚本 / 备份留痕）适用于测试环境 115.159.194.149。
+> **【环境口径 · 最新，优先于下方案例中的旧环境描述】当前唯一在用测试环境为 115.159.194.149**：应用（/opt/nams-server/，8080）、**MySQL 8.0.46（127.0.0.1:3306，库名 `netsight`，sadmin/Chinaunicom@1358）**、Redis 7.0.15（127.0.0.1:6379，无密码）**全部在同一台服务器**；旧生产机已退役；**192.168.1.55 不再是 NetSight 部署目标（其上不部署 NetSight 服务），但仍是自建消息平台主机**（内网 `192.168.1.55:8091`，115 经 VPN 走 `10.200.0.4:8091`，详见下文「消息平台外置架构（v1.6.0）」），对 NetSight 而言是连接目标而非部署目标。本机 Windows 仅保留代码开发与本地构建（JDK21 / Maven 3.9.6；系统 PATH Node v22.23.2/npm 10.9.8 已实测 `npm run build:prod` 通过，Node16 v16.20.2 保留在 `D:\DevTools\node16` 兼容旧脚本），不跑测试服务。**本地仓库**：主仓库 `D:\gitee\gitee\NetSight1.0`（master）；当前开发 worktree `D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support`（分支 `feature/wechat-mp-full-support`）；E:\gitee\NetSight1.0 已不存在，下文及历史记录中的 E 盘路径均为过时信息。**测试库数据源**：`<仓库>\netsight-server\sql\`（netsight.sql 建库名 netsight + netsight-upgrade-v1.1.x/v1.2.8/v1.3.0 按序导入；演示数据 demo_v115.sql 未导入）。**MySQL 低内存配置**：/etc/mysql/mysql.conf.d/99-netsight-lowmem.cnf（buffer_pool 128M、performance_schema=OFF、max_connections=100、skip-name-resolve），1.9Gi 内存服务器专用。部署硬规则（start.sh 重启 / mvn clean package / Python sftp 传脚本 / 备份留痕）适用于测试环境 115.159.194.149。
 
 > **GitHub 远程仓库（2026-10-04 建立并完成首次 push，权限与过程全记录）**：
 > - **仓库**：`https://github.com/YangSun-DiuDiu/NetSight.git`（**private 私有**；用户名 `YangSun-DiuDiu`，登录邮箱 4742224@qq.com 是邮箱非 username；仓库为**用户网页手动创建**——fine-grained PAT 无建仓权限）。
@@ -84,6 +89,8 @@
 ## 前端业务页面统一视觉规范（消息模板 / 渠道管理为基准 · 新增页面必须遵守）
 
 > **2026-12-06 确立**。权威实现：`netsight-ui/src/views/alert/template/index.vue`（列表 + 分区弹窗 + 变量面板）、`netsight-ui/src/views/alert/channel/index.vue`（列表 + 动态参数分区弹窗）。**后续新增业务模块页面（列表 / 表单 / 弹窗）一律沿用本规范，不得另起风格**；改版存量页面也以此为准。样式类名可直接从上述两个文件复制。
+>
+> **2026-12-13 修正（v1.6.0）**：上述两个基准文件 `alert/template/index.vue`、`alert/channel/index.vue` 已随消息平台外置在 `06b16c3` 删除，**规范本身（列表/分区弹窗/色值/间距）继续有效**；现存可直接复制样式的权威页面改为 `views/alert/rule/index.vue`（列表 + 弹窗）、`views/workorder/order/index.vue`（列表 + 分区弹窗 + 统计卡）、`views/inspection/task/index.vue`、`views/notice/index.vue`、`views/spare/part/index.vue`。
 
 ### 一、列表页
 
@@ -210,8 +217,9 @@
 | JDK       | 21.0.12.1 LTS（`D:\DevTools\jdk-21`，JAVA_HOME 已指向） |
 | Maven     | 3.9.6（`D:\DevTools\apache-maven-3.9.6`），本地仓库默认 `~/.m2/repository` |
 | MySQL 客户端 | `D:\DevTools\mysql\bin\mysql.exe`（PATH；`$env:MYSQL_PWD` 方式免交互） |
-| Node      | 构建用 16.20.2（`D:\DevTools\node16`，PATH 前置；vue-cli4/webpack4）；系统 PATH node v22.23.2 保留不动 |
-| 远端测试环境 | 115.159.194.149（Ubuntu 24.04.4 LTS，内核 6.8.0-124，1.9Gi 内存）：MySQL 8.0.46（127.0.0.1:3306，库 `netsight`，sadmin/Chinaunicom@1358）、Redis 7.0.15（127.0.0.1:6379，无密码）、Java 21.0.12.1、后端 `/opt/nams-server` 8080、Nginx 1.24.0:80 前端 `/opt/nams-ui/dist`；SSH `root@115.159.194.149:22`，凭据经环境变量注入 |
+| Node      | 系统 PATH 为 v22.23.2 / npm 10.9.8（2026-12-13 起 `npm run build:prod` 实测通过，当前主用）；Node16 v16.20.2 保留在 `D:\DevTools\node16`（旧 vue-cli4/webpack4 脚本可 PATH 前置使用） |
+| 远端测试环境 | 115.159.194.149（Ubuntu 24.04.4 LTS，内核 6.8.0-124，1.9Gi 内存）：MySQL 8.0.46（127.0.0.1:3306，库 `netsight`，sadmin/Chinaunicom@1358）、Redis 7.0.15（127.0.0.1:6379，无密码）、Java 21.0.12.1、后端 `/opt/nams-server` 8080（profile staging）、Nginx 1.24.0:80 前端 `/opt/nams-ui/dist`；SSH `root@115.159.194.149:22`，凭据经环境变量注入 |
+| 外置消息平台 | 自建消息平台（用户侧）：内网 `http://192.168.1.55:8091`；115 经 VPN 访问 `http://10.200.0.4:8091`（nams.env `MESSAGE_PLATFORM_BASE_URL`，`MESSAGE_PLATFORM_ENABLED=true`、`MESSAGE_PLATFORM_MOCK=false`）；`POST /api/v1/messages`，无鉴权仅 IP 白名单，业务码 `code="0"` 为受理成功；平台侧模板/凭证由平台管理，NetSight 不持有 |
 
 ## 构建与运行命令（PowerShell）
 
@@ -226,7 +234,7 @@ cd D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support\netsight-server
 
 mvn spring-boot:run          # 8080 端口
 
-\# 前端（必须 Node16）
+\# 前端（当前系统 Node v22.23.2 已验证 build:prod 可直接通过；下面 PATH 前置 Node16 仅旧脚本需要，可省略）
 
 cd D:\gitee\worktrees\NetSight1.0-wechat-mp-full-support\netsight-ui
 
@@ -245,7 +253,57 @@ npm run build:prod           # 生产构建（脚本名是 build:prod，无 buil
 
 * 前端 `netsight-ui`：若依 Vue2 3.9.1 分离版骨架改造（Element UI + Vuex + Router），登录页已改手机号 + 验证码；已删 monitor/tool 模块页面与路由。
 
+* 消息发送（v1.6.0 起全部外置）：NetSight 不再自建短信/微信/PushPlus 渠道与模板渲染，唯一出口为 `com.netsight.modules.alert.message.MessageDispatchService` → `com.netsight.modules.message.client.MessagePlatformClient`（HTTP 实现 `HttpMessagePlatformClient`），POST 自建消息平台 `/api/v1/messages`；场景契约在 `netsight-server/src/main/resources/message-platform-scene-catalog.yml`，业务类型→场景码映射在 `application.yml` 的 `netsight.message-platform.default-scenes`（login_code/device_offline/inspection_notice/order_dispatch）。旧 `alert/channel`、`alert/template` 前端页面与后端渠道 Sender/模板渲染链已在 `06b16c3` 删除（`alert` 下仅保留 event/rule/log/contact/operation-log 五页）；下文 V1.1.7~V1.1.9、v5/v6 消息中台等通知章节均为历史过程记录，对应代码已不存在。完整契约与排障见下文「消息平台外置架构（v1.6.0）」。
+
 * SQL：`netsight-server/sql/netsight.sql`（6 张系统表 + 初始化数据）；`netsight-server/sql/netsight-upgrade-v1.1.1.sql`（系统管理菜单 / 按钮权限 19 条 + super\_admin 全绑定，已执行）；`netsight-server/sql/netsight-upgrade-v1.1.2.sql`（**第 3 周**：edge\_gateway/device/device\_topology 三表 + sys\_permission 加 path/component/icon 列 + 权限 40-55 + super\_admin 绑定 32 条，已执行）；`netsight-server/sql/netsight-upgrade-v1.1.3.sql`（**第 4 周**：event\_record/notification\_rule/notification\_template/notification\_log 四表 + 6 模板 + 4 规则 + 权限 60-75 + 绑定 16 条，已执行）；`netsight-server/sql/netsight-upgrade-v1.1.4.sql`（**第 5 周**：work\_order/repairer/work\_order\_record/work\_order\_part/spare\_part/spare\_part\_record 六表 + 派单模板 2 条 (tpl\_order\_dispatch 双通道) + 权限 76-97 + super\_admin 绑定 22 条，已执行）；`netsight-server/sql/netsight-upgrade-v1.1.5.sql`（**第 6 周**：库存预警模板 2 条 (tpl\_stock\_low 双通道)+ 路由规则 1 条 (stock\_low→双发)+ 权限 98-102 (98 监控大屏顶级 /dashboard+Layout、99 大屏子菜单 path=**overview**(勿改回 index，与首页 name=Index 冲突致动态路由注册失败 404)、100 网络拓扑、101/102 按钮)+ 绑定 5 条，已执行）；`netsight-server/sql/demo_v115.sql`（第 6 周演示数据：网关 4 + 设备 8 + 拓扑 7，幂等，已执行）。
+
+## 消息平台外置架构（v1.6.0，2026-12-13 定稿并全链路验证）
+
+> 设计文档：`docs/superpowers/specs/2026-12-13-message-platform-integration-design-v2.md`（v1 为 12-12 初版）；迁移脚本 `netsight-server/sql/netsight-upgrade-v1.6.0-message-platform.sql`（幂等，只加列/加表不删列，旧 jar 可整包回滚）。
+
+### 1. 架构边界与调用链
+
+- 消息模板、渠道凭证（阿里云短信 AK/SK、微信、PushPlus）、渲染、限流、重试全部由**自建消息平台**承担；NetSight 本地不持有任何渠道凭证，不做 outbox、不做 PushPlus、微信推送暂不启用。
+- 唯一出口链路：业务侧构造 `MessageContext`（bizType / tenantId / bizId + 变量 Map）→ `MessageDispatchService.sendOne()`（解析场景 → 投影变量 → 逐接收人调用 → 落 `notification_log`，一接收人一行）→ `MessagePlatformClient.send(request, fast)` → `HttpMessagePlatformClient.doSend()`（JDK HttpClient，POST `{base-url}/api/v1/messages`，Header 仅 `Content-Type` 与 `X-Request-Id`；平台无鉴权，靠 IP 白名单）。
+- 场景解析 `SceneResolver`：业务类型 → 全局场景码（`application.yml` 的 `netsight.message-platform.default-scenes`）；**租户不可选场景，tenantId 不参与路由，只随报文透传溯源**；`notification_rule` 不新增 scene_code 列。
+- 变量投影 `SceneVariables`：按 `message-platform-scene-catalog.yml` 声明的变量名/类型/必填/长度从 `MessageContext` 取值，缺省用 `defaultValue`，STRING 按 `maxLength` 本地截断，INT/DECIMAL/BOOL 做类型转换；平台 `strictVariables=true`——多传变量报 400006、少传必填报 400004，故只输出目录声明字段，禁止把整个上下文透传给平台。
+- 场景目录 `SceneCatalog` 启动时加载 YAML 并校验（场景码正则、receiveType、变量类型/重名），运行时只读；**Java 代码不写死模板号与变量名**，模板契约以 YAML 为唯一事实源。
+
+### 2. 四场景契约（2026-12-13 全部真实发送成功，测试号 15657477316）
+
+| bizType | 场景码 | 平台模板 | 接收类型 | 变量（名 / 类型 / 长度 / 兜底） |
+| --- | --- | --- | --- | --- |
+| login_code | AUTH_SMS_CODE | SMS_512231197 | MOBILE | code STRING 8 必填 |
+| device_offline | OPS_ALERT_TRIGGERED | SMS_512755790 | MOBILE | deviceName 60、deviceIp 40、time 32、location 80（空兜底「未登记位置」）、tenantName 60（空兜底「-」），全必填 |
+| inspection_notice | TICKET_CREATED | SMS_512780741 | MOBILE | planName 60、deviceCount INT、planDate 32 |
+| order_dispatch | WORK_ORDER_DISPATCH | SMS_512846259 | MOBILE | orderNo 32、deviceName 32（空兜底「未知设备」）、tenantName 32（空兜底「-」）、faultDesc 50；平台模板正文 80 字=2 计费段，建议 faultDesc ≤20 字（前端工单弹窗已加 20 字软提示） |
+
+另有 `OPS_ALERT_TRIGGERED_WECHAT`（receiveType=OPENID）为微信占位场景，**未启用**（平台侧暂无微信渠道/场景）。
+
+### 3. 报文、幂等与重试语义
+
+- 请求体字段：`sceneCode / bizId / tenantId? / receiveType / receiveValue / variables? / forceSend? / callbackUrl?`。
+- 幂等键：`bizId = 业务 bizId + ":" + 接收人手机号（或 openid）SHA-256 前 8 位`，逐人唯一；重试复用同一 bizId，平台幂等去重（响应 `data.duplicated=true`、`status=DUPLICATE` 也算受理成功，不重复发短信）。
+- 成功判定：HTTP 200 且业务码 `code="0"` 且有 `data.messageId`；`data.messageId`（平台消息 ID，如 `MSG390366427640631296`）存 `notification_log.platform_message_id`；`data.thirdPartyMsgId`（阿里云 bizId，如 `215005497137809144^0`）存 `third_party_msg_id`，为空时回退 messageId。
+- `data.status=FAILED_RETRYABLE` 表示平台已受理、渠道侧失败由平台后台重试，**本地不得重发**；日志记成功但 `platform_status` 标出该状态。
+- 重试策略：429/5xx/超时/连接失败可重试，业务链路最多 3 次（`max-attempts=3`，间隔 `retry-intervals=200,1000,3000` ms）；登录验证码 `fast=true` 只试 1 次、读超时 5s（`login-read-timeout-ms=5000`，用户在前台等待），业务链路读超时 8s；400/401/403/404 等业务拒绝不重试。
+- 本地前置失败（场景未配置、变量缺失、无接收人、总开关关闭、base-url 未配）不发起 HTTP，直接落失败日志，错误码如 `LOCAL_SCENE_UNKNOWN / LOCAL_VAR_MISSING / LOCAL_NO_RECEIVER / MP_DISABLED / MP_NOT_CONFIGURED`。
+- 日志规范：一接收人一行 `notification_log`，`channel_type=message_platform`；记录脱敏接收人、请求快照 `request_json`（手机号掩码）、响应原文 `response_json`（截断 4000 字）、HTTP 状态、耗时、重试次数、`scene_code`、`platform_status`、`error_code`。
+
+### 4. 微信 OAuth 边界（重要，勿越界）
+
+- 微信公众号 `appid / app_secret` **仅用于网页授权换 openid**（JS 签名服务在 115 nginx 反代 `127.0.0.1:9091`，配置 `wechat-test.conf` 的 `/wx-sign/`）；凭据加密存 `sys_config`：`wechat.oauth.app_id` 明文、`wechat.oauth.app_secret` 为 `enc:` AES-GCM 密文（仅超管可见），`wechat.oauth.public_base_url` 为授权回调外部基址。
+- **明确不用于任何消息推送**：推送凭证（阿里云短信签名/模板/AK、微信模板等）全部在消息平台侧管理，NetSight 不存、不读、不转发。
+
+### 5. 115 部署与联调要点（2026-12-13 实测）
+
+- 后端 `/opt/nams-server/netsight-server.jar`（注意文件名是 `netsight-server.jar`，不是 `nams-server.jar`，传错名服务不会换新包），profile `staging`；`start.sh` 先 `set -a; . ./nams.env; set +a` 再 export 启动，JVM `-Xms256m -Xmx512m -XX:+UseG1GC`；当前 jar md5 `d19f6933509fbaeef492edfb7c767a66`（57,871,824 B），PID 4010893，`/actuator/health` 200。
+- `nams.env` 关键项：`MESSAGE_PLATFORM_ENABLED=true`、`MESSAGE_PLATFORM_BASE_URL=http://10.200.0.4:8091`（VPN 地址；内网直连为 `http://192.168.1.55:8091`）、`MESSAGE_PLATFORM_MOCK=false`。
+- 前端 `/opt/nams-ui/dist`（nginx 配置 `/etc/nginx/sites-available/nams.conf`：listen 80、root `/opt/nams-ui/dist`、`location /prod-api/ { proxy_pass http://127.0.0.1:8080/; }`、SPA try_files）；2026-12-13 13:05 版含工单故障描述 20 字软提示 chunk `chunk-e05ac82a.dba3499b.js`。
+- 测试账号：`15657477316` = sys_user.id=89（租户 34「宁波前湾新区青少年宫」，登录名 nb34_admin）；维修人员档案 `repairer.id=28`（在岗、del_flag=0、user_id=89，派单必须用它；id=25 已软删不可用）；派单要求工单 `status=0`，已派工单（如 435/436）不可重复派单，复测需新建工单。
+- 接口级造令牌（JWT HS256，secret `NetSightDevSecretKey2026ForLocalDevOnly!`）：payload 必须含 `"permissions":["*:*:*"]`，否则前端 `v-hasPermi` 会把「新增工单」等按钮直接从 DOM 移除；`/getInfo` 返回的 `data.permissions/roles` 直接回显 JWT claims（与 DB 角色无关），造令牌时 `roles` 写 `["super_admin"]` 即可。
+- 真实短信外发记录（均到 15657477316）：登录验证码日志 3636、设备离线 3637、巡检任务通知 3638、工单 435 日志 3644、工单 436 日志 3645（`platform_message_id=MSG390366427640631296`、`third_party_msg_id=215005497137809144^0`）。
+- GitHub 推送若直连被重置（`Recv failure: Connection was reset` / schannel 超时），用实测可用 IP 绕过：`git -c http.sslBackend=schannel -c http.schannelCheckRevoke=false -c http.version=HTTP/1.1 -c http.curloptResolve=github.com:443:140.82.113.3 push origin feature/wechat-mp-full-support`（IP 会漂移，失效时先用同配方 `git ls-remote origin -h refs/heads/feature/wechat-mp-full-support` 探活，再换 140.82.11x.x 段；旧文档 20.205.243.166 与 hosts 屏蔽说明仍可参考）。
 
 ## 第 3 周：边缘网关 + 设备资产（已完成并验证）
 

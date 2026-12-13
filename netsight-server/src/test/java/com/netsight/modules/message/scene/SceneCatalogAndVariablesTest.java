@@ -84,4 +84,33 @@ class SceneCatalogAndVariablesTest {
 
         assertEquals(12, vars.get("deviceCount"));
     }
+
+    @Test
+    void projectsOrderDispatchVariablesWithTenantName() {
+        SceneCatalog catalog = loadCatalog();
+        SceneDefinition scene = catalog.require("WORK_ORDER_DISPATCH");
+        MessageContext ctx = MessageContext.builder("order_dispatch", 34L, "WO-1")
+                .put("order_no", "WO202612131003292564")
+                .put("tenant_name", "宁波前湾新区青少年宫")
+                .put("device_name", "链路D验证设备")
+                .put("fault_desc", "设备离线")
+                .build();
+
+        Map<String, Object> vars = new SceneVariables().project(ctx, scene);
+
+        assertEquals(4, vars.size(), "工单派单契约 4 个变量，避免平台 400006");
+        assertEquals("WO202612131003292564", vars.get("orderNo"));
+        assertEquals("宁波前湾新区青少年宫", vars.get("tenantName"));
+        assertEquals("链路D验证设备", vars.get("deviceName"));
+        assertEquals("设备离线", vars.get("faultDesc"));
+
+        // 租户名缺失/为空时兜底 "-"，避免平台 400004
+        MessageContext ctxNoTenant = MessageContext.builder("order_dispatch", 34L, "WO-2")
+                .put("order_no", "WO-2")
+                .put("device_name", "D2")
+                .put("fault_desc", "F2")
+                .build();
+        Map<String, Object> vars2 = new SceneVariables().project(ctxNoTenant, scene);
+        assertEquals("-", vars2.get("tenantName"));
+    }
 }

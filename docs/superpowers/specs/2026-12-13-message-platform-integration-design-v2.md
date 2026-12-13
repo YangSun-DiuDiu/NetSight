@@ -94,7 +94,7 @@ NetSight 不再自建消息中台。原先基于 austin 改造 `mc-server` 的�
 | `login_code` | `AUTH_SMS_CODE` | MOBILE | `code` ← `code` | ACTIVE，模板 `SMS_512231197` |
 | `device_offline` | `OPS_ALERT_TRIGGERED` | MOBILE | `deviceName`←`device_name`、`deviceIp`←`device_ip`、`time`←`time`、`location`←`location`、`tenantName`←`tenant_name` | ACTIVE，模板 `SMS_512755790` |
 | `inspection_notice` | `TICKET_CREATED` | MOBILE | `planName`←`plan_name`、`deviceCount`←`device_count`(INT)、`planDate`←`plan_date` | ACTIVE，模板 `SMS_512780741` |
-| `order_dispatch` | `WORK_ORDER_DISPATCH` | MOBILE | `orderNo`←`order_no`、`tenantName`←`tenant_name`（空→`-`）、`deviceName`←`device_name`、`faultDesc`←`fault_desc` | **待平台创建** |
+| `order_dispatch` | `WORK_ORDER_DISPATCH` | MOBILE | `orderNo`←`order_no`(32)、`deviceName`←`device_name`(32，空→`未知设备`)、`tenantName`←`tenant_name`(32，空→`-`)、`faultDesc`←`fault_desc`(50，单行化) | ACTIVE，模板 `SMS_512846259` |
 | `device_offline_wechat` | `OPS_ALERT_TRIGGERED_WECHAT` | OPENID | 同设备离线 | 占位，未启用 |
 
 兜底值（避免 `400004`）：
@@ -128,7 +128,7 @@ RealSmsCodeSender ──┘         │
 
 **工单派单**
 
-`WorkOrderNotifier` → `dispatch(ctx, contacts)`。本地目录已声明 `WORK_ORDER_DISPATCH`（含 `tenantName`，由 `sys_tenant` 按工单 `tenantId` 解析，查不到/为空兜底 `-`）；平台场景未建好时平台返回 `404003 场景不存在`，NetSight 落 `success=0` 失败日志、不发送，工单状态机与派单主流程不受影响（2026-12-13 链路 D 实测）。
+`WorkOrderNotifier` → `dispatch(ctx, contacts)`。平台场景 `WORK_ORDER_DISPATCH` 已于 2026-12-13 建立并绑定 ACTIVE 模板 `SMS_512846259`（渠道 `aliyun_sms_prod`），变量契约 4 个全部 STRING 必填、`order` 依次 1..4、`maxLength` 为 32/32/32/50；本地目录与平台严格对齐，超长在本地截断，避免发到平台才被拒（400004/类型或长度错误）。`faultDesc` 取工单描述并压成单行（换行/制表符替换为空格），描述为空时按故障类型兜底为「设备离线 / 设备链路异常」；租户名按工单 `tenantId` 查 `sys_tenant`，为空兜底 `-`。模板渲染 80 字即 2 个计费段，`faultDesc` 建议业务侧控制在 20 字内。
 
 **巡检任务**
 

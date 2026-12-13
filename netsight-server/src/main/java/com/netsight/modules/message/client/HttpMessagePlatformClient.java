@@ -188,6 +188,7 @@ public class HttpMessagePlatformClient implements MessagePlatformClient {
         Object dataObj = root.get("data");
         Map<String, Object> data = dataObj instanceof Map<?, ?> m ? cast(m) : Map.of();
         result.setMessageId(text(data, "messageId"));
+        result.setThirdPartyMsgId(text(data, "thirdPartyMsgId"));
         result.setDuplicated(Boolean.parseBoolean(textOr(data, "duplicated", "false")));
         result.setPlatformStatus(result.isDuplicated()
                 ? "DUPLICATE" : textOr(data, "status", "SUCCESS"));

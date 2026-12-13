@@ -66,7 +66,8 @@ public class WorkOrderNotifier {
                 return;
             }
 
-            String faultDesc = StringUtils.hasText(order.getDescription()) ? order.getDescription()
+            String faultDesc = StringUtils.hasText(order.getDescription())
+                    ? normalizeOneLine(order.getDescription())
                     : ("设备" + ("offline".equals(order.getFaultType()) ? "离线" : "链路异常"));
 
             MessageContext ctx = MessageContext.builder(BizTypeRegistry.ORDER_DISPATCH, order.getTenantId(), order.getOrderNo())
@@ -96,6 +97,14 @@ public class WorkOrderNotifier {
         } catch (Exception e) {
             log.error("工单[{}]派单通知异常: {}", order.getOrderNo(), e.getMessage(), e);
         }
+    }
+
+    /**
+     * 故障描述压成单行：短信模板是连续叙述，工单描述里的换行/连续空白会把正文撑开，
+     * 也会浪费计费字数（平台模板 80 字即 2 段）。长度截断交给场景契约 maxLength(50)。
+     */
+    private String normalizeOneLine(String text) {
+        return text.replaceAll("[\\r\\n\\t]+", " ").replaceAll("\\s{2,}", " ").trim();
     }
 
     /**

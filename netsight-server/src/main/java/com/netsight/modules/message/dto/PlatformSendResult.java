@@ -18,6 +18,12 @@ public class PlatformSendResult {
 
     private String messageId;
 
+    /**
+     * 渠道侧消息ID（平台返回的 {@code data.thirdPartyMsgId}，如阿里云短信的 {@code 211019497137605579^0}）。
+     * 用于到渠道控制台对账；平台在 MOCK 或未落地渠道时可能为空，此处回退为平台 messageId。
+     */
+    private String thirdPartyMsgId;
+
     /** SUCCESS / ACCEPTED / FAILED_RETRYABLE / DUPLICATE。 */
     private String platformStatus;
 

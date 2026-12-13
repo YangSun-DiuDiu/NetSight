@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.DefaultResourceLoader;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -99,18 +100,40 @@ class SceneCatalogAndVariablesTest {
         Map<String, Object> vars = new SceneVariables().project(ctx, scene);
 
         assertEquals(4, vars.size(), "工单派单契约 4 个变量，避免平台 400006");
+        // 顺序必须与平台 variablesJson 的 order 1..4 一致（orderNo / deviceName / tenantName / faultDesc）
+        assertEquals(List.of("orderNo", "deviceName", "tenantName", "faultDesc"), List.copyOf(vars.keySet()));
         assertEquals("WO202612131003292564", vars.get("orderNo"));
-        assertEquals("宁波前湾新区青少年宫", vars.get("tenantName"));
         assertEquals("链路D验证设备", vars.get("deviceName"));
+        assertEquals("宁波前湾新区青少年宫", vars.get("tenantName"));
         assertEquals("设备离线", vars.get("faultDesc"));
 
-        // 租户名缺失/为空时兜底 "-"，避免平台 400004
+        // 租户名/设备名缺失时分别兜底 "-"、"未知设备"，避免平台 400004 或本地拒发
         MessageContext ctxNoTenant = MessageContext.builder("order_dispatch", 34L, "WO-2")
                 .put("order_no", "WO-2")
-                .put("device_name", "D2")
                 .put("fault_desc", "F2")
                 .build();
         Map<String, Object> vars2 = new SceneVariables().project(ctxNoTenant, scene);
         assertEquals("-", vars2.get("tenantName"));
+        assertEquals("未知设备", vars2.get("deviceName"));
+    }
+
+    @Test
+    void truncatesOrderDispatchVariablesToPlatformMaxLength() {
+        SceneCatalog catalog = loadCatalog();
+        SceneDefinition scene = catalog.require("WORK_ORDER_DISPATCH");
+        MessageContext ctx = MessageContext.builder("order_dispatch", 34L, "WO-3")
+                .put("order_no", "WO" + "1".repeat(40))
+                .put("device_name", "核心交换机-" + "长".repeat(40))
+                .put("tenant_name", "租" + "户".repeat(40))
+                .put("fault_desc", "端口GE0/1链路中断且设备无法ping通，需现场排查电源与光模块".repeat(3))
+                .build();
+
+        Map<String, Object> vars = new SceneVariables().project(ctx, scene);
+
+        // 平台 SMS_512846259 的 maxLength 依次为 32/32/32/50，本地必须先截断再发
+        assertEquals(32, ((String) vars.get("orderNo")).length());
+        assertEquals(32, ((String) vars.get("deviceName")).length());
+        assertEquals(32, ((String) vars.get("tenantName")).length());
+        assertEquals(50, ((String) vars.get("faultDesc")).length());
     }
 }

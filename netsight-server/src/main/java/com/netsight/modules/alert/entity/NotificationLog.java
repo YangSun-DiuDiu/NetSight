@@ -65,7 +65,7 @@ public class NotificationLog extends BaseEntity {
     /** 失败原因 */
     private String errorMsg;
 
-    /** 第三方通道返回的消息ID */
+    /** 渠道侧回执ID（平台 data.thirdPartyMsgId，如阿里云 bizId；未回带时回退平台消息ID） */
     private String thirdPartyMsgId;
 
     /** 发送耗时 ms */
@@ -85,7 +85,7 @@ public class NotificationLog extends BaseEntity {
     /** 接收类型：MOBILE / OPENID */
     private String receiveType;
 
-    /** 平台消息ID（与 thirdPartyMsgId 同值，语义更明确） */
+    /** 平台消息ID（NetSight 内部幂等/追溯主键，非渠道回执） */
     private String platformMessageId;
 
     /** 平台受理状态：SUCCESS / ACCEPTED / FAILED_RETRYABLE / DUPLICATE */

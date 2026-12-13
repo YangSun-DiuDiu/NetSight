@@ -166,7 +166,9 @@ public class MessageDispatchService {
         entry.setSuccess(result.isAccepted() ? 1 : 0);
         entry.setErrorCode(result.getErrorCode());
         entry.setErrorMsg(result.getErrorMsg());
-        entry.setThirdPartyMsgId(result.getMessageId());
+        // thirdPartyMsgId 存渠道侧回执（阿里云 bizId），供到渠道控制台对账；平台未回带时回退平台消息ID
+        entry.setThirdPartyMsgId(StringUtils.hasText(result.getThirdPartyMsgId())
+                ? result.getThirdPartyMsgId() : result.getMessageId());
         entry.setPlatformMessageId(result.getMessageId());
         entry.setPlatformStatus(result.getPlatformStatus());
         entry.setHttpStatus(result.getHttpStatus() == 0 ? null : result.getHttpStatus());

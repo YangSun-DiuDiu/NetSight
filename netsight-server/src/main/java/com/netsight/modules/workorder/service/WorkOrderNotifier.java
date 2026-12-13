@@ -12,6 +12,7 @@ import com.netsight.modules.workorder.entity.Repairer;
 import com.netsight.modules.workorder.entity.WorkOrder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -40,8 +41,12 @@ public class WorkOrderNotifier {
      * 派单自动通知：业务类型 order_dispatch，变量统一 snake_case。
      * 由 WorkOrderService.dispatch 人工派单的 afterCommit 回调调用（D7：自动指派不再发通知）——
      * 事务已提交，HTTP 发送失败不回滚工单。
+     * <p>异步执行（{@code @Async("eventExecutor")}）：afterCommit 回调虽在 Tomcat 请求线程触发，
+     * 但本方法经 Spring 代理提交到 eventExecutor 线程池，"发 HTTP 等平台回执 + 落 notification_log"
+     * 不再阻塞派单接口；WorkOrderService 跨 bean 注入本类代理，注解可生效（同类 this 自调用才会绕过代理）。
      * <p>不设 jumpUrl：跳转行为由模板行/通道 config 决定，避免 H5 路径口径漂移。
      */
+    @Async("eventExecutor")
     public void notifyRepairer(WorkOrder order, Repairer repairer) {
         try {
             // 构造联系人：优先复用租户下与维修员手机号一致的已登记启用联系人（带 openid/appId），
@@ -101,7 +106,7 @@ public class WorkOrderNotifier {
 
     /**
      * 故障描述压成单行：短信模板是连续叙述，工单描述里的换行/连续空白会把正文撑开，
-     * 也会浪费计费字数（平台模板 80 字即 2 段）。长度截断交给场景契约 maxLength(50)。
+     * 也会浪费计费字数（平台模板 80 字即 2 段）。长度截断交给场景契约 maxLength(35)（阿里云渠道实测单变量上限 35，见 message-platform-scene-catalog.yml）。
      */
     private String normalizeOneLine(String text) {
         return text.replaceAll("[\\r\\n\\t]+", " ").replaceAll("\\s{2,}", " ").trim();

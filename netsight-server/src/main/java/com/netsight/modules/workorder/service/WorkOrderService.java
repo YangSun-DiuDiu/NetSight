@@ -454,6 +454,7 @@ public class WorkOrderService {
 
         // 2. 自动通知维修人员（经外部消息平台 sceneCode=WORK_ORDER_DISPATCH）
         // 【加固】通知移出数据库事务：事务提交后再发送；无活动事务（纯单测/直调）时直接执行。
+        // notifyRepairer 已标 @Async("eventExecutor")，afterCommit 内仅把任务提交到线程池，不阻塞派单接口。
         Runnable notifyTask = () -> {
             try {
                 notifier.notifyRepairer(order, repairer);

@@ -74,8 +74,10 @@ scenes:
   # 平台场景已建：ACTIVE 模板 SMS_512846259「工单提醒」，绑定渠道 ali_sms_prod。
   # 模板正文（80 字 → 2 个计费段）：
   #   您有一条新的维修工单${orderNo}，设备${deviceName}，租户${tenantName}上报故障：${faultDesc}。请及时登录NetSight运维平台接单处理。
-  # 平台变量契约：4 个全部 STRING、全部必填，order 依次 1..4，maxLength 32/32/32/50（超出会被平台拒绝）。
-  # 本地 maxLength 与平台严格一致，超长在本地截断，避免发到平台才被拒。
+  # 平台场景 variablesJson 登记 maxLength 32/32/32/50，但阿里云渠道实测 faultDesc 单变量上限为 35：
+  # 2026-12-13 工单386 长描述（本地按50截断）触发 isv.PARAM_LENGTH_LIMIT「参数超过长度限制:35」，
+  # 平台 code=0 受理但 data.status=FAILED、errorCode=CHANNEL_PARAM_ERROR，短信未投递。
+  # 本地按最严的渠道上限 35 截断 faultDesc（其余变量实际值均远小于 32，维持 32），避免发到阿里云才被拒。
   - code: WORK_ORDER_DISPATCH
     bizType: order_dispatch
     receiveType: MOBILE
@@ -102,7 +104,8 @@ scenes:
         type: STRING
         required: true
         source: fault_desc
-        maxLength: 50
+        # 阿里云渠道实测单变量上限 35（isv.PARAM_LENGTH_LIMIT），比平台登记的 50 更严，按 35 截断
+        maxLength: 35
 
   # 微信暂不启用：平台侧无微信渠道/场景，代码保留 OPENID 能力
   - code: OPS_ALERT_TRIGGERED_WECHAT

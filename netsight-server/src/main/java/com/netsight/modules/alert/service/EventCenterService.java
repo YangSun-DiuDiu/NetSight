@@ -38,7 +38,9 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -143,12 +145,14 @@ public class EventCenterService {
                     || "gateway_recovered".equals(event.getEventType()))
                     && StringUtils.hasText(event.getBizId())) {
                 try {
-                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":" + BizTypeRegistry.DEVICE_OFFLINE);
-                    // 兼容旧版本遗留的外线异常去重键（一次性清理，新链路不再写入）
-                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":device_line_abnormal");
-                    // 兼容旧版本 gateway_offline 原始事件类型键（旧代码用 event.getEventType() 拼键，
-                    // 网关离线事件旧键为 :gateway_offline；新链路统一写 :device_offline）
-                    redisTemplate.delete(DEDUP_KEY_PREFIX + event.getBizId() + ":gateway_offline");
+                    for (String candidate : recoveryBizIds(event.getBizId())) {
+                        redisTemplate.delete(DEDUP_KEY_PREFIX + candidate + ":" + BizTypeRegistry.DEVICE_OFFLINE);
+                        // 兼容旧版本遗留的外线异常去重键（一次性清理，新链路不再写入）
+                        redisTemplate.delete(DEDUP_KEY_PREFIX + candidate + ":device_line_abnormal");
+                        // 兼容旧版本 gateway_offline 原始事件类型键（旧代码用 event.getEventType() 拼键，
+                        // 网关离线事件旧键为 :gateway_offline；新链路统一写 :device_offline）
+                        redisTemplate.delete(DEDUP_KEY_PREFIX + candidate + ":gateway_offline");
+                    }
                     log.info("事件[{}]设备恢复，已清除离线去重键 bizId={}", eventId, event.getBizId());
                 } catch (Exception e) {
                     log.warn("清除去重键失败 bizId={}: {}", event.getBizId(), e.getMessage());
@@ -242,6 +246,24 @@ public class EventCenterService {
             log.error("事件[{}]异步处理异常: {}", eventId, e.getMessage(), e);
             markEvent(eventId, "failed", null, null);
         }
+    }
+
+    /**
+     * 恢复事件要清除的去重键对应的 bizId 候选：自身 + 同一告警的 firing/offline 态 bizId。
+     * AlertManager 原生恢复报文由 AlertPushService 生成 resolved_&lt;hash&gt;，firing 报文为 firing_&lt;hash&gt;，
+     * 数字部分相同但前缀不同；网关恢复事件 bizId 为 gateway:&lt;code&gt;:gateway_recovered，
+     * 网关离线事件为 gateway:&lt;code&gt;:offline。只删自身会删不到离线写入的去重键，必须同时清对应离线键。
+     */
+    private List<String> recoveryBizIds(String bizId) {
+        LinkedHashSet<String> ids = new LinkedHashSet<>();
+        ids.add(bizId);
+        if (bizId.startsWith("resolved_")) {
+            ids.add("firing_" + bizId.substring("resolved_".length()));
+        }
+        if (bizId.endsWith(":gateway_recovered")) {
+            ids.add(bizId.substring(0, bizId.length() - ":gateway_recovered".length()) + ":offline");
+        }
+        return new ArrayList<>(ids);
     }
 
     /**

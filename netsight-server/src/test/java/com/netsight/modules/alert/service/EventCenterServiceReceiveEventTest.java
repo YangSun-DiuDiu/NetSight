@@ -189,6 +189,32 @@ class EventCenterServiceReceiveEventTest {
         verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
     }
 
+    @Test
+    void resolvedDeviceRecoveredAlsoClearsFiringDedupKey() {
+        EventRecord event = matchedEvent("device_recovered");
+        event.setBizId("resolved_732934488");
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
+
+        verify(result.redisTemplate, times(1)).delete("netsight:event:dedup:firing_732934488:device_offline");
+        verify(result.redisTemplate, times(1)).delete("netsight:event:dedup:resolved_732934488:device_offline");
+        assertNull(result.ctx);
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+    }
+
+    @Test
+    void gatewayRecoveredAlsoClearsGatewayOfflineDedupKey() {
+        EventRecord event = matchedEvent("gateway_recovered");
+        event.setBizId("gateway:GW19920261122192456:gateway_recovered");
+        AsyncResult result = runAsyncProcess(event, rule("device_offline"), false, true, scene());
+
+        verify(result.redisTemplate, times(1))
+                .delete("netsight:event:dedup:gateway:GW19920261122192456:offline:device_offline");
+        verify(result.redisTemplate, times(1))
+                .delete("netsight:event:dedup:gateway:GW19920261122192456:gateway_recovered:device_offline");
+        assertNull(result.ctx);
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+    }
+
     // ---------- 辅助装配 ----------
 
     private void assertNonDeviceOfflineBizTypeNeverEntersRuleMatching(String eventType, String bizId) {

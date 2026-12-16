@@ -187,6 +187,10 @@ public class MessageDispatchService {
         } else if ("FAILED_RETRYABLE".equals(result.getPlatformStatus())) {
             log.warn("消息平台已受理但渠道失败，平台将重试 scene={} bizId={} messageId={} code={}",
                     scene.getCode(), bizId, result.getMessageId(), result.getErrorCode());
+        } else if ("DUPLICATE".equals(result.getPlatformStatus())) {
+            // 幂等命中：平台返回历史消息、不会重新发送；登录验证码等每次都是新消息的场景出现它说明 bizId 重复了
+            log.warn("消息平台幂等命中（未重新发送）scene={} bizId={} messageId={}",
+                    scene.getCode(), bizId, result.getMessageId());
         }
         return entry;
     }

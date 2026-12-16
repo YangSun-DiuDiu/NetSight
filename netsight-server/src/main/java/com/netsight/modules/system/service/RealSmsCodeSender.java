@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -47,7 +48,10 @@ public class RealSmsCodeSender implements SmsCodeSender {
 
     @Override
     public void send(String phone, String code, String redisKey) {
-        MessageContext ctx = MessageContext.builder(BizTypeRegistry.LOGIN_CODE, loginTenantId, phone)
+        // bizId 必须每次唯一：平台按 bizId 幂等，若固定用手机号，后续请求会命中 DUPLICATE 直接返回旧消息而不发短信
+        String uniqueBizId = phone + ":" + System.currentTimeMillis() + ":"
+                + UUID.randomUUID().toString().substring(0, 8);
+        MessageContext ctx = MessageContext.builder(BizTypeRegistry.LOGIN_CODE, loginTenantId, uniqueBizId)
                 .put("code", code)
                 .put("expire_minutes", String.valueOf(expireMinutes))
                 .put("phone_masked", maskPhone(phone))

@@ -130,10 +130,10 @@ class SceneCatalogAndVariablesTest {
 
         Map<String, Object> vars = new SceneVariables().project(ctx, scene);
 
-        // 平台 SMS_512846259 的 maxLength 依次为 32/32/32/50，本地必须先截断再发
+        // 平台 SMS_512846259 的 maxLength 依次为 32/32/32/50，但阿里云渠道实测 faultDesc 上限 35，本地按 35 截断
         assertEquals(32, ((String) vars.get("orderNo")).length());
         assertEquals(32, ((String) vars.get("deviceName")).length());
         assertEquals(32, ((String) vars.get("tenantName")).length());
-        assertEquals(50, ((String) vars.get("faultDesc")).length());
+        assertEquals(35, ((String) vars.get("faultDesc")).length());
     }
 }

@@ -67,6 +67,27 @@ class SmsCodeSenderTest {
     }
 
     @Test
+    void bizIdIsUniquePerSendSoPlatformIdempotencyDoesNotSwallowNewCode() {
+        NotificationLog accepted = new NotificationLog();
+        accepted.setSuccess(1);
+        when(dispatchService.dispatchDirect(any(), eq(List.of("13800000000"))))
+                .thenReturn(List.of(accepted));
+
+        RealSmsCodeSender sender = new RealSmsCodeSender(redisTemplate, dispatchService);
+        sender.send("13800000000", "111111", "netsight:sms:code:13800000000");
+        sender.send("13800000000", "222222", "netsight:sms:code:13800000000");
+
+        ArgumentCaptor<com.netsight.modules.alert.message.MessageContext> captor =
+                ArgumentCaptor.forClass(com.netsight.modules.alert.message.MessageContext.class);
+        verify(dispatchService, org.mockito.Mockito.times(2)).dispatchDirect(captor.capture(), eq(List.of("13800000000")));
+        String first = captor.getAllValues().get(0).getBizId();
+        String second = captor.getAllValues().get(1).getBizId();
+        assertTrue(first.startsWith("13800000000:"));
+        assertTrue(second.startsWith("13800000000:"));
+        org.junit.jupiter.api.Assertions.assertNotEquals(first, second);
+    }
+
+    @Test
     void rejectedByPlatformClearsCodeAndThrows() {
         NotificationLog failed = new NotificationLog();
         failed.setSuccess(0);

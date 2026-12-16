@@ -29,4 +29,10 @@ public class NotificationRule extends BaseEntity {
 
     /** 是否启用：1启用/0停用 */
     private Integer enabled;
+
+    /**
+     * 同一告警最短发送间隔（分钟）：同一 bizId + 业务类型在该窗口内只发送一次；0=不限制。
+     * 缺省 1440（24 小时），设备恢复事件到达时清除计时，恢复后再离线立即重新通知。
+     */
+    private Integer sendIntervalMinutes;
 }

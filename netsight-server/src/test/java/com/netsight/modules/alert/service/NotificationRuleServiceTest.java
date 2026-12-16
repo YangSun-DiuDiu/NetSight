@@ -162,6 +162,63 @@ class NotificationRuleServiceTest {
     }
 
     @Test
+    void addRuleDefaultsSendIntervalTo24Hours() {
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+        NotificationRule rule = rule();
+        rule.setSendIntervalMinutes(null);
+
+        service.addRule(rule);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(ruleMapper).insert(captor.capture());
+        assertEquals(1440, captor.getValue().getSendIntervalMinutes());
+    }
+
+    @Test
+    void addRuleRejectsSendIntervalOutOfRange() {
+        NotificationRule negative = rule();
+        negative.setSendIntervalMinutes(-1);
+        ServiceException e1 = assertThrows(ServiceException.class, () -> service.addRule(negative));
+        assertEquals("发送频率需在 0~10080 分钟之间（0 表示不限制）", e1.getMessage());
+
+        NotificationRule tooLarge = rule();
+        tooLarge.setSendIntervalMinutes(10081);
+        assertThrows(ServiceException.class, () -> service.addRule(tooLarge));
+        verify(ruleMapper, never()).insert(any(NotificationRule.class));
+    }
+
+    @Test
+    void addRuleAllowsZeroSendInterval() {
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+        NotificationRule rule = rule();
+        rule.setSendIntervalMinutes(0);
+
+        service.addRule(rule);
+
+        ArgumentCaptor<NotificationRule> captor = ArgumentCaptor.forClass(NotificationRule.class);
+        verify(ruleMapper).insert(captor.capture());
+        assertEquals(0, captor.getValue().getSendIntervalMinutes());
+    }
+
+    @Test
+    void updateRuleKeepsExistingSendIntervalWhenMissing() {
+        NotificationRule exist = new NotificationRule();
+        exist.setId(43L);
+        exist.setTenantId(7L);
+        exist.setSendIntervalMinutes(30);
+        when(ruleMapper.selectById(43L)).thenReturn(exist);
+        when(ruleMapper.selectCount(any())).thenReturn(0L);
+
+        NotificationRule update = rule();
+        update.setId(43L);
+        update.setSendIntervalMinutes(null);
+        service.updateRule(update);
+
+        assertEquals(30, update.getSendIntervalMinutes());
+        verify(ruleMapper).updateById(update);
+    }
+
+    @Test
     void parseContactIdsAcceptsCanonicalJson() {
         NotificationRule rule = rule();
         rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15,16,17]}");

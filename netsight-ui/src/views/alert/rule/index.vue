@@ -59,6 +59,9 @@
       <el-table-column label="接收人" min-width="150" show-overflow-tooltip align="center">
         <template slot-scope="scope">{{ contactIdsText(scope.row.receiverStrategyJson) }}</template>
       </el-table-column>
+      <el-table-column label="发送频率" width="110" align="center">
+        <template slot-scope="scope">{{ intervalText(scope.row.sendIntervalMinutes) }}</template>
+      </el-table-column>
       <el-table-column label="启用" width="80" align="center">
         <template slot-scope="scope">
           <el-switch v-model="scope.row.enabled" :active-value="1" :inactive-value="0" @change="handleEnabledChange(scope.row)" />
@@ -101,6 +104,12 @@
             <el-option v-for="c in contactOptions" :key="c.id" :label="c.name + '（' + (c.mobile || '未填手机号') + '）'" :value="c.id" />
           </el-select>
           <div class="tip-text">选择通知联系人；留空时不发送（仅记录事件）。</div>
+        </el-form-item>
+        <el-form-item label="发送频率" prop="sendIntervalMinutes">
+          <el-select v-model="ruleForm.sendIntervalMinutes" style="width: 100%">
+            <el-option v-for="opt in intervalOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+          </el-select>
+          <div class="tip-text">同一告警持续期间的最短通知间隔（窗口内只发一次）；选「不限制」则每次事件都发送；设备恢复后再离线会立即重新通知。</div>
         </el-form-item>
         <el-form-item label="是否启用" prop="enabled">
           <el-radio-group v-model="ruleForm.enabled">
@@ -145,6 +154,15 @@ export default {
         { value: 'device_offline', label: '设备离线（含网关离线）' }
       ],
       contactOptions: [],
+      intervalOptions: [
+        { value: 0, label: '不限制' },
+        { value: 5, label: '5 分钟' },
+        { value: 30, label: '30 分钟' },
+        { value: 60, label: '1 小时' },
+        { value: 240, label: '4 小时' },
+        { value: 720, label: '12 小时' },
+        { value: 1440, label: '24 小时' }
+      ],
       open: false,
       submitLoading: false,
       ruleForm: {
@@ -152,6 +170,7 @@ export default {
         ruleName: '',
         eventType: 'device_offline',
         receiverStrategyJson: '',
+        sendIntervalMinutes: 1440,
         enabled: 1,
         contactIds: []
       },
@@ -198,6 +217,7 @@ export default {
       this.ruleForm.ruleName = row.ruleName
       this.ruleForm.eventType = 'device_offline'
       this.ruleForm.enabled = row.enabled
+      this.ruleForm.sendIntervalMinutes = row.sendIntervalMinutes == null ? 1440 : row.sendIntervalMinutes
       this.ruleForm.contactIds = this.contactIds(row.receiverStrategyJson)
       this.open = true
       this.$nextTick(() => this.$refs.ruleForm && this.$refs.ruleForm.clearValidate())
@@ -205,7 +225,7 @@ export default {
     reset() {
       this.ruleForm = {
         id: undefined, ruleName: '', eventType: 'device_offline',
-        receiverStrategyJson: '', enabled: 1, contactIds: []
+        receiverStrategyJson: '', sendIntervalMinutes: 1440, enabled: 1, contactIds: []
       }
     },
     submitForm() {
@@ -219,6 +239,7 @@ export default {
             type: 'fixed',
             contactIds: this.ruleForm.contactIds || []
           }),
+          sendIntervalMinutes: this.ruleForm.sendIntervalMinutes,
           enabled: this.ruleForm.enabled
         }
         this.submitLoading = true
@@ -270,6 +291,12 @@ export default {
     },
     sceneText(eventType) {
       return eventType === 'device_offline' ? 'OPS_ALERT_TRIGGERED' : '-'
+    },
+    intervalText(minutes) {
+      if (minutes == null) return '24 小时'
+      if (Number(minutes) === 0) return '不限制'
+      const opt = this.intervalOptions.find(o => o.value === Number(minutes))
+      return opt ? opt.label : minutes + ' 分钟'
     },
     eventTypeText(type) {
       const map = {

@@ -55,13 +55,11 @@ public class EventCenterService {
     private static final String DEDUP_KEY_PREFIX = "netsight:event:dedup:";
 
     /**
-     * 去重窗口：同一 biz_id + bizType（归一化业务类型）在该窗口内只发送一次。
-     * 此前为 5 分钟 —— 设备持续离线时 AlertManager 周期性重复推送，每 5 分钟重发一次相同内容，
-     * 长时间累积触发 PushPlus 等第三方通道"相同内容/频率过快"风控（code=999）导致后续全部拒收。
-     * 改为 24 小时：设备持续离线期间只通知一次；设备恢复事件到达时清除对应去重键，
-     * 保证"恢复后再离线"能再次通知。
+     * 去重窗口由通知规则的 sendIntervalMinutes 决定（分钟，0=不限制，缺省 1440=24 小时）。
+     * 设备持续离线时 AlertManager 周期性重复推送（同一 bizId），在窗口内只通知一次；
+     * 设备恢复事件到达时清除对应去重键，保证"恢复后再离线"立即重新通知。
+     * 消息平台已移除幂等去重，此处是唯一的频率控制点，必须在派发前拦截。
      */
-    private static final Duration DEDUP_TTL = Duration.ofHours(24);
 
     private final EventRecordMapper eventMapper;
     private final NotificationRuleService ruleService;
@@ -203,17 +201,20 @@ public class EventCenterService {
             List<Long> contactIds = ruleService.parseContactIds(rule);
             List<NotificationContact> contacts = contactService.resolveContacts(contactIds, event.getTenantId());
 
-            // 5. 去重限流：同一 biz_id + 业务类型 24h 内只发送一次
-            boolean deduped = false;
-            if (StringUtils.hasText(event.getBizId())) {
+            // 5. 去重限流：按规则配置的发送频率（分钟），同一 biz_id + 业务类型在窗口内只发送一次；0=不限制
+            int intervalMinutes = rule.getSendIntervalMinutes() == null
+                    ? NotificationRuleService.DEFAULT_SEND_INTERVAL_MINUTES
+                    : rule.getSendIntervalMinutes();
+            if (intervalMinutes > 0 && StringUtils.hasText(event.getBizId())) {
                 String dedupKey = DEDUP_KEY_PREFIX + event.getBizId() + ":" + bizType;
-                Boolean first = redisTemplate.opsForValue().setIfAbsent(dedupKey, "1", DEDUP_TTL);
-                deduped = first != null && !first;
-            }
-            if (deduped) {
-                markEvent(eventId, "sent", rule.getId(), rule.getRuleName());
-                log.info("事件[{}]命中去重（bizId={} 24小时内已发送），跳过发送", eventId, event.getBizId());
-                return;
+                Boolean first = redisTemplate.opsForValue()
+                        .setIfAbsent(dedupKey, "1", Duration.ofMinutes(intervalMinutes));
+                if (first != null && !first) {
+                    markEvent(eventId, "sent", rule.getId(), rule.getRuleName());
+                    log.info("事件[{}]命中去重（bizId={} {}分钟内已发送），跳过发送",
+                            eventId, event.getBizId(), intervalMinutes);
+                    return;
+                }
             }
 
             // 6. 按场景逐人派发到外部消息平台

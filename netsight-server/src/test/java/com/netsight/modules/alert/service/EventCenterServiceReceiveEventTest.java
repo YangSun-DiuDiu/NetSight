@@ -129,6 +129,34 @@ class EventCenterServiceReceiveEventTest {
     }
 
     @Test
+    void customSendIntervalUsesRuleMinutesAsDedupTtl() {
+        EventRecord event = matchedEvent("device_offline");
+        event.setBizId("DEDUP-30");
+        NotificationRule rule = rule("device_offline");
+        rule.setSendIntervalMinutes(30);
+        AsyncResult result = runAsyncProcess(event, rule, true, true, scene());
+
+        assertNull(result.ctx);
+        verify(result.ops).setIfAbsent(
+                eq("netsight:event:dedup:DEDUP-30:device_offline"),
+                eq("1"),
+                eq(Duration.ofMinutes(30)));
+        verify(result.dispatch, never()).dispatch(any(MessageContext.class), any(SceneDefinition.class), anyList());
+    }
+
+    @Test
+    void zeroSendIntervalSkipsDedupGateAndDispatchesEveryTime() {
+        EventRecord event = matchedEvent("device_offline");
+        event.setBizId("DEDUP-0");
+        NotificationRule rule = rule("device_offline");
+        rule.setSendIntervalMinutes(0);
+        AsyncResult result = runAsyncProcess(event, rule, true, true, scene());
+
+        verify(result.ops, never()).setIfAbsent(anyString(), anyString(), any(Duration.class));
+        verify(result.dispatch).dispatch(any(MessageContext.class), eq(result.scene), anyList());
+    }
+
+    @Test
     void orderDispatchBizTypeNeverEntersRuleMatching() {
         assertNonDeviceOfflineBizTypeNeverEntersRuleMatching("order_dispatch", "ORD-1");
     }

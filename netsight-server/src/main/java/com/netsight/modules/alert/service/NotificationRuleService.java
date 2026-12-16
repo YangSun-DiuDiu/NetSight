@@ -26,6 +26,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class NotificationRuleService {
 
+    /** 默认发送频率：同一告警 24 小时内只发送一次（分钟）。 */
+    public static final int DEFAULT_SEND_INTERVAL_MINUTES = 1440;
+    /** 发送频率上限：7 天（分钟）。 */
+    public static final int MAX_SEND_INTERVAL_MINUTES = 10080;
+
     private final NotificationRuleMapper ruleMapper;
 
     /**
@@ -63,6 +68,10 @@ public class NotificationRuleService {
         if (rule.getEnabled() == null) {
             rule.setEnabled(1);
         }
+        if (rule.getSendIntervalMinutes() == null) {
+            rule.setSendIntervalMinutes(DEFAULT_SEND_INTERVAL_MINUTES);
+        }
+        validateSendInterval(rule.getSendIntervalMinutes());
         ruleMapper.insert(rule);
     }
 
@@ -77,6 +86,12 @@ public class NotificationRuleService {
         checkTenantPermission(exist.getTenantId());
         validateEventType(rule.getEventType());
         validateDuplicateEnabled(exist.getTenantId(), rule.getEventType(), rule.getId());
+        // 发送频率：未传（旧前端/局部更新）沿用库内值；库内也为空则回退默认 24 小时
+        if (rule.getSendIntervalMinutes() == null) {
+            rule.setSendIntervalMinutes(exist.getSendIntervalMinutes() == null
+                    ? DEFAULT_SEND_INTERVAL_MINUTES : exist.getSendIntervalMinutes());
+        }
+        validateSendInterval(rule.getSendIntervalMinutes());
         // 【加固】强制租户一致：updateById 时即使请求体带 tenantId 也不允许改归属
         rule.setTenantId(exist.getTenantId());
         ruleMapper.updateById(rule);
@@ -122,6 +137,14 @@ public class NotificationRuleService {
     private void validateEventType(String eventType) {
         if (!BizTypeRegistry.DEVICE_OFFLINE.equals(eventType)) {
             throw new ServiceException(ResultCode.PARAM_ERROR.getCode(), "当前仅支持设备离线通知规则");
+        }
+    }
+
+    /** 发送频率合法范围：0（不限制）或 1~10080 分钟（7 天）。 */
+    private void validateSendInterval(Integer minutes) {
+        if (minutes == null || minutes < 0 || minutes > MAX_SEND_INTERVAL_MINUTES) {
+            throw new ServiceException(ResultCode.PARAM_ERROR.getCode(),
+                    "发送频率需在 0~" + MAX_SEND_INTERVAL_MINUTES + " 分钟之间（0 表示不限制）");
         }
     }
 

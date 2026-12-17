@@ -8,11 +8,6 @@ import com.netsight.common.exception.ServiceException;
 import com.netsight.config.PushWebSocketHandler;
 import com.netsight.framework.security.SecurityUtils;
 import com.netsight.modules.alert.entity.EventRecord;
-import com.netsight.modules.alert.entity.NotificationContact;
-import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.mapper.NotificationContactMapper;
-import com.netsight.modules.alert.mapper.NotificationRuleMapper;
-import com.netsight.modules.alert.service.NotificationStrategyParser;
 import com.netsight.modules.system.entity.SysUser;
 import com.netsight.modules.system.mapper.SysUserMapper;
 import com.netsight.modules.workorder.constant.WorkOrderStatus;
@@ -39,10 +34,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
@@ -71,16 +63,12 @@ public class WorkOrderService {
     /** 编号冲突最大重试次数（Redis 序列正常时不触发，仅降级随机/极端并发兜底） */
     private static final int ORDER_NO_MAX_RETRY = 5;
 
-    /** 自动派单轮询游标 Redis 前缀：维度 = 租户 + 事件类型 */
-    private static final String DISPATCH_CURSOR_PREFIX = "netsight:dispatch:cursor:";
-
+    
     private final WorkOrderMapper orderMapper;
     private final WorkOrderRecordMapper recordMapper;
     private final WorkOrderPartMapper orderPartMapper;
     private final RepairerMapper repairerMapper;
-    private final NotificationRuleMapper ruleMapper;
-    private final NotificationContactMapper contactMapper;
-    private final WorkOrderNotifier notifier;
+        private final WorkOrderNotifier notifier;
     private final WorkflowService workflowService;
     private final ApprovalBillMapper approvalBillMapper;
     private final SysUserMapper sysUserMapper;
@@ -290,119 +278,16 @@ public class WorkOrderService {
         order.setFaultType(faultType);
         order.setSeverity(event.getSeverity() == null ? "warning" : event.getSeverity());
         order.setDescription(event.getContent());
-        // 【微信告警直达接单】解析该租户 device_offline/line_abnormal 规则的接收人，
-        // 若接收人手机号能与本租户维修人员档案精确匹配，则建单即指派（status=1 待接单），
-        // 使维修人员从微信公众号「查看详情」进入 H5 待接单列表时能直接看到并接单；
-        // 命中时同步回填维修人姓名与指派时间，字段口径与人工派单保持一致；
-        // 未命中则保持 status=0，仍走管理员派单流程（不改变原有审核路径）。
-        Repairer assignee = resolveAlertAssignee(event);
-        if (assignee != null) {
-            order.setRepairerId(assignee.getId());
-            order.setRepairerName(assignee.getName());
-            order.setDispatchTime(LocalDateTime.now());
-            order.setStatus(1);
-        } else {
-            order.setStatus(0);
-        }
+        // 自动建单只生成待处理联系单（status=0），不做自动指派：
+        // 由接收到告警通知的管理员/运维登录系统后，在工单管理页手动派单并指定维修人员。
+        order.setStatus(0);
         orderMapper.insert(order);
-        String recordContent = assignee != null
-                ? "告警事件[" + event.getEventType() + "]自动生成工单，已指派给告警接收人[" + assignee.getName() + "]"
-                : "告警事件[" + event.getEventType() + "]自动生成联系单，等待管理员审核";
-        addRecord(event.getTenantId(), order.getId(), "auto_create", "系统", recordContent);
+        addRecord(event.getTenantId(), order.getId(), "auto_create", "系统",
+                "告警事件[" + event.getEventType() + "]自动生成联系单，等待管理员派单");
 
-        log.info("告警事件[{}]自动生成工单[{}]{}", event.getId(), order.getOrderNo(),
-                assignee != null ? "，已指派给维修人员[" + assignee.getName() + "]" : "");
+        log.info("告警事件[{}]自动生成工单[{}]，等待管理员手动派单", event.getId(), order.getOrderNo());
         pushOrder(order, "auto_create");
         return order.getId();
-    }
-
-    /**
-     * 解析告警接收人对应的本租户维修人员档案。
-     *
-     * <p>链路：按 event_type 取该租户已启用规则 → 解析 receiver_strategy_json 的 contactIds
-     * → 取联系人 mobile → 按同租户 repairer.phone 精确匹配（启用、未删除）。
-     * 命中第一个即返回；任一步失败只记 warn 并回退为"待派单"，不影响建单。
-     *
-     * <p>注意：本方法运行在事件异步线程，无登录租户上下文，所有查询必须显式带 tenantId。
-     */
-    private Repairer resolveAlertAssignee(EventRecord event) {
-        if (event.getTenantId() == null) {
-            return null;
-        }
-        try {
-            List<Repairer> candidates = collectCandidateRepairers(event);
-            if (candidates.isEmpty()) {
-                return null;
-            }
-            return pickRoundRobin(event.getTenantId(), event.getEventType(), candidates);
-        } catch (Exception e) {
-            log.warn("事件[{}]解析告警接收人失败，工单保持待派单: {}", event.getId(), e.getMessage());
-        }
-        return null;
-    }
-
-    /**
-     * 收集该事件可自动指派的有效维修人员候选（去重、按主键升序，保证顺序稳定）。
-     *
-     * <p>链路：按 event_type 取该租户已启用规则 → 解析 contactIds → 联系人手机号
-     * → 同租户在岗维修档案。逻辑删除（del_flag=2）由 MyBatis-Plus 全局逻辑删除自动过滤，
-     * 不在此重复拼条件。同一维修人员被多个联系人/手机号重复命中时按主键去重。
-     */
-    List<Repairer> collectCandidateRepairers(EventRecord event) {
-        Map<Long, Repairer> byId = new LinkedHashMap<>();
-        List<NotificationRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<NotificationRule>()
-                .eq(NotificationRule::getTenantId, event.getTenantId())
-                .eq(NotificationRule::getEventType, event.getEventType())
-                .eq(NotificationRule::getEnabled, 1)
-                .orderByAsc(NotificationRule::getId));
-        for (NotificationRule rule : rules) {
-            for (Long contactId : NotificationStrategyParser.parseContactIds(rule.getReceiverStrategyJson())) {
-                NotificationContact contact = contactMapper.selectOne(new LambdaQueryWrapper<NotificationContact>()
-                        .eq(NotificationContact::getTenantId, event.getTenantId())
-                        .eq(NotificationContact::getId, contactId)
-                        .eq(NotificationContact::getStatus, 1)
-                        .last("LIMIT 1"));
-                if (contact == null || !StringUtils.hasText(contact.getMobile())) {
-                    continue;
-                }
-                Repairer repairer = repairerMapper.selectOne(new LambdaQueryWrapper<Repairer>()
-                        .eq(Repairer::getTenantId, event.getTenantId())
-                        .eq(Repairer::getPhone, contact.getMobile())
-                        .eq(Repairer::getStatus, 1)
-                        .last("LIMIT 1"));
-                if (repairer != null) {
-                    byId.putIfAbsent(repairer.getId(), repairer);
-                }
-            }
-        }
-        List<Repairer> candidates = new ArrayList<>(byId.values());
-        candidates.sort(Comparator.comparing(Repairer::getId));
-        return candidates;
-    }
-
-    /**
-     * 在候选维修人员中按轮询（round-robin）指派一人。
-     *
-     * <p>游标存 Redis，维度 = 租户 + 事件类型，INCR 原子自增后对候选数取模，多实例共享同一轮转顺序；
-     * Redis 不可用时降级为首位候选，不阻塞建单。候选仅一人时直接返回该人（向后兼容固定指派）。
-     */
-    Repairer pickRoundRobin(Long tenantId, String eventType, List<Repairer> candidates) {
-        int size = candidates.size();
-        if (size == 1) {
-            return candidates.get(0);
-        }
-        String key = DISPATCH_CURSOR_PREFIX + tenantId + ":" + eventType;
-        long index = 0;
-        try {
-            Long seq = redisTemplate.opsForValue().increment(key);
-            if (seq != null && seq > 0) {
-                index = (seq - 1) % size;
-            }
-        } catch (Exception e) {
-            log.warn("派单轮询游标读取失败，降级首位指派 key={}: {}", key, e.getMessage());
-            index = 0;
-        }
-        return candidates.get((int) index);
     }
 
     /**

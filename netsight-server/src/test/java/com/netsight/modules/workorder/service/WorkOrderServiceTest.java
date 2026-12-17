@@ -5,10 +5,6 @@ import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.netsight.common.exception.ServiceException;
 import com.netsight.framework.security.LoginUser;
 import com.netsight.modules.alert.entity.EventRecord;
-import com.netsight.modules.alert.entity.NotificationContact;
-import com.netsight.modules.alert.entity.NotificationRule;
-import com.netsight.modules.alert.mapper.NotificationContactMapper;
-import com.netsight.modules.alert.mapper.NotificationRuleMapper;
 import com.netsight.modules.system.entity.SysUser;
 import com.netsight.modules.system.mapper.SysUserMapper;
 import com.netsight.modules.workflow.entity.ApprovalBill;
@@ -59,8 +55,6 @@ class WorkOrderServiceTest {
     @Mock private WorkOrderRecordMapper recordMapper;
     @Mock private WorkOrderPartMapper orderPartMapper;
     @Mock private RepairerMapper repairerMapper;
-    @Mock private NotificationRuleMapper ruleMapper;
-    @Mock private NotificationContactMapper contactMapper;
     @Mock private WorkOrderNotifier notifier;
     @Mock private WorkflowService workflowService;
     @Mock private ApprovalBillMapper approvalBillMapper;
@@ -77,10 +71,8 @@ class WorkOrderServiceTest {
         MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
         TableInfoHelper.initTableInfo(assistant, WorkOrder.class);
         TableInfoHelper.initTableInfo(assistant, Repairer.class);
-        TableInfoHelper.initTableInfo(assistant, NotificationRule.class);
-        TableInfoHelper.initTableInfo(assistant, NotificationContact.class);
         service = new WorkOrderService(orderMapper, recordMapper, orderPartMapper,
-                repairerMapper, ruleMapper, contactMapper, notifier, workflowService,
+                repairerMapper, notifier, workflowService,
                 approvalBillMapper, sysUserMapper, redisTemplate);
         LoginUser loginUser = new LoginUser();
         loginUser.setUserId(30L);
@@ -152,102 +144,6 @@ class WorkOrderServiceTest {
     }
 
     @Test
-    void roundRobinRotatesThroughCandidates() {
-        List<Repairer> candidates = Arrays.asList(
-                repairerOf(1L, "甲"), repairerOf(2L, "乙"), repairerOf(3L, "丙"));
-        @SuppressWarnings("unchecked")
-        ValueOperations<String, String> ops = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(ops);
-        when(ops.increment(anyString())).thenReturn(1L, 2L, 3L, 4L);
-
-        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-        assertEquals(2L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-        assertEquals(3L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-        // 第 4 次轮转回到首位
-        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-    }
-
-    @Test
-    void singleCandidateAlwaysAssignedToOnlyRepairer() {
-        List<Repairer> candidates = List.of(repairerOf(1L, "甲"));
-
-        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-        verifyNoInteractions(redisTemplate);
-    }
-
-    @Test
-    void redisFailureFallsBackToFirstCandidate() {
-        List<Repairer> candidates = Arrays.asList(repairerOf(1L, "甲"), repairerOf(2L, "乙"));
-        when(redisTemplate.opsForValue()).thenThrow(new RuntimeException("redis down"));
-
-        assertEquals(1L, service.pickRoundRobin(34L, "device_offline", candidates).getId());
-    }
-
-    @Test
-    void candidatesAreDeduplicatedByRepairerId() {
-        EventRecord event = new EventRecord();
-        event.setTenantId(34L);
-        event.setEventType("device_offline");
-
-        NotificationRule rule = new NotificationRule();
-        rule.setTenantId(34L);
-        rule.setEventType("device_offline");
-        rule.setEnabled(1);
-        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15,16]}");
-        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
-
-        NotificationContact c15 = new NotificationContact();
-        c15.setId(15L);
-        c15.setMobile("13300000001");
-        NotificationContact c16 = new NotificationContact();
-        c16.setId(16L);
-        c16.setMobile("13300000001");
-        when(contactMapper.selectOne(any())).thenReturn(c15, c16);
-
-        Repairer shared = repairerOf(26L, "共用档案");
-        when(repairerMapper.selectOne(any())).thenReturn(shared);
-
-        List<Repairer> result = service.collectCandidateRepairers(event);
-        assertEquals(1, result.size());
-        assertEquals(26L, result.get(0).getId());
-    }
-
-    @Test
-    void legacyUnquotedStrategyStillResolvesCandidates() {
-        // 115 现网 rid1 历史格式 {type: fixed, contactIds: [1]}（键名无引号），
-        // 旧私有正则要求带引号键名导致候选人为空、D7 自动指派失效
-        EventRecord event = new EventRecord();
-        event.setTenantId(1L);
-        event.setEventType("device_offline");
-
-        NotificationRule rule = new NotificationRule();
-        rule.setTenantId(1L);
-        rule.setEventType("device_offline");
-        rule.setEnabled(1);
-        rule.setReceiverStrategyJson("{type: fixed, contactIds: [1]}");
-        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
-
-        NotificationContact contact = new NotificationContact();
-        contact.setId(1L);
-        contact.setTenantId(1L);
-        contact.setMobile("18667800006");
-        contact.setStatus(1);
-        when(contactMapper.selectOne(any())).thenReturn(contact);
-
-        Repairer repairer = new Repairer();
-        repairer.setId(5L);
-        repairer.setTenantId(1L);
-        repairer.setName("张师傅");
-        repairer.setPhone("18667800006");
-        repairer.setStatus(1);
-        when(repairerMapper.selectOne(any())).thenReturn(repairer);
-
-        List<Repairer> result = service.collectCandidateRepairers(event);
-        assertEquals(1, result.size());
-        assertEquals(5L, result.get(0).getId());
-    }
-
-    @Test
     void completeSubmitsAcceptanceKeepsPendingAndPersistsPhotos() {
         WorkOrder order = new WorkOrder();
         order.setId(366L);
@@ -274,61 +170,38 @@ class WorkOrderServiceTest {
     }
 
     @Test
-    void autoAssignsMatchingRepairerAndBackfillsNameAndDispatchTime() {
+    void autoCreatedEventStaysPendingWithoutAutoDispatch() {
         EventRecord event = offlineEvent();
         when(orderMapper.selectCount(any())).thenReturn(0L);
-
-        NotificationRule rule = new NotificationRule();
-        rule.setTenantId(34L);
-        rule.setEventType("device_offline");
-        rule.setEnabled(1);
-        rule.setReceiverStrategyJson("{\"type\":\"fixed\",\"contactIds\":[15]}");
-        when(ruleMapper.selectList(any())).thenReturn(List.of(rule));
-
-        NotificationContact contact = new NotificationContact();
-        contact.setTenantId(34L);
-        contact.setId(15L);
-        contact.setMobile("13362489328");
-        contact.setStatus(1);
-        when(contactMapper.selectOne(any())).thenReturn(contact);
-
-        Repairer repairer = new Repairer();
-        repairer.setId(26L);
-        repairer.setTenantId(34L);
-        repairer.setName("陈国锋");
-        repairer.setPhone("13362489328");
-        repairer.setStatus(1);
-        when(repairerMapper.selectOne(any())).thenReturn(repairer);
 
         service.autoCreateFromEvent(event);
 
         ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
         verify(orderMapper).insert(captor.capture());
         WorkOrder order = captor.getValue();
-        assertEquals(26L, order.getRepairerId());
-        assertEquals("陈国锋", order.getRepairerName());
-        assertNotNull(order.getDispatchTime());
-        assertEquals(1, order.getStatus());
-        // D7：自动指派不发通知，仅人工派单触发
-        verify(notifier, never()).notifyRepairer(any(WorkOrder.class), any(Repairer.class));
-    }
-
-    @Test
-    void unmatchedEventStaysPendingWithoutAssigneeFields() {
-        EventRecord event = offlineEvent();
-        when(orderMapper.selectCount(any())).thenReturn(0L);
-        when(ruleMapper.selectList(any())).thenReturn(Collections.emptyList());
-
-        service.autoCreateFromEvent(event);
-
-        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
-        verify(orderMapper).insert(captor.capture());
-        WorkOrder order = captor.getValue();
+        // 不再自动派单：建单固定为待处理联系单，不解析接收人、不回填维修人/派单时间
         assertEquals(0, order.getStatus());
         assertNull(order.getRepairerId());
         assertNull(order.getRepairerName());
         assertNull(order.getDispatchTime());
-        // 未命中维修人员：不触发通知
+        verifyNoInteractions(repairerMapper);
+        verify(notifier, never()).notifyRepairer(any(WorkOrder.class), any(Repairer.class));
+
+        ArgumentCaptor<WorkOrderRecord> recordCaptor = ArgumentCaptor.forClass(WorkOrderRecord.class);
+        verify(recordMapper).insert(recordCaptor.capture());
+        assertEquals("auto_create", recordCaptor.getValue().getAction());
+        assertEquals("告警事件[device_offline]自动生成联系单，等待管理员派单", recordCaptor.getValue().getContent());
+    }
+
+    @Test
+    void duplicateOpenOrderWithin24HoursSkipsAutoCreate() {
+        EventRecord event = offlineEvent();
+        when(orderMapper.selectCount(any())).thenReturn(1L);
+
+        assertNull(service.autoCreateFromEvent(event));
+
+        verify(orderMapper, never()).insert(any(WorkOrder.class));
+        verifyNoInteractions(repairerMapper);
         verify(notifier, never()).notifyRepairer(any(), any());
     }
 

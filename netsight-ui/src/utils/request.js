@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { Notification, MessageBox, Message, Loading } from 'element-ui'
 import store from '@/store'
-import { getToken } from '@/utils/auth'
+import { getToken, removeToken } from '@/utils/auth'
 import errorCode from '@/utils/errorCode'
 import { tansParams, blobValidate } from "@/utils/ruoyi"
 import cache from '@/plugins/cache'
@@ -83,6 +83,13 @@ service.interceptors.response.use(res => {
       return res.data
     }
     if (code === 401) {
+      // H5 移动端登录态失效：回登录页并保留当前扫码地址，登录后回到原页面
+      if (window.location.pathname.startsWith('/m/')) {
+        removeToken()
+        const redirect = encodeURIComponent(window.location.pathname + window.location.search)
+        window.location.href = '/m/login?redirect=' + redirect
+        return Promise.reject('无效的会话，请重新登录。')
+      }
       if (!isRelogin.show) {
         isRelogin.show = true
         MessageBox.confirm('登录状态已过期，您可以继续留在该页面，或者重新登录', '系统提示', { confirmButtonText: '重新登录', cancelButtonText: '取消', type: 'warning' }).then(() => {

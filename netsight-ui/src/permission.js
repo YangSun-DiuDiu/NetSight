@@ -18,6 +18,14 @@ const isWhiteList = (path) => {
 // H5 移动端路径前缀
 const isMobilePath = (path) => path.startsWith('/m/')
 
+// H5 登录回跳目标：仅允许站内 /m/ 路径，排除登录页本身
+const mobileRedirectTarget = (redirect) => {
+  if (typeof redirect === 'string' && redirect.startsWith('/m/') && !redirect.startsWith('/m/login')) {
+    return redirect
+  }
+  return '/m/home'
+}
+
 router.beforeEach((to, from, next) => {
   NProgress.start()
 
@@ -26,7 +34,7 @@ router.beforeEach((to, from, next) => {
     const token = getToken()
     if (to.path === '/m/login') {
       if (token) {
-        next('/m/home')
+        next(mobileRedirectTarget(to.query.redirect))
       } else {
         next()
       }
@@ -34,7 +42,7 @@ router.beforeEach((to, from, next) => {
       if (token) {
         next()
       } else {
-        next('/m/login')
+        next(`/m/login?redirect=${encodeURIComponent(to.fullPath)}`)
       }
     }
     NProgress.done()

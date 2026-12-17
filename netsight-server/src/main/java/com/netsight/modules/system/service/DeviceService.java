@@ -42,6 +42,7 @@ public class DeviceService {
     private final DeviceMapper deviceMapper;
     private final EdgeGatewayMapper edgeGatewayMapper;
     private final DeviceTopologyMapper deviceTopologyMapper;
+    private final DeviceQrTokenService deviceQrTokenService;
 
     /**
      * 分页查询设备（租户隔离；列表回显网关名与拓扑上级名）
@@ -189,11 +190,10 @@ public class DeviceService {
     }
 
     /**
-     * 设备二维码信息（V1.2.7 demo 5/5）
-     * 返回设备精简信息供前端编码生成二维码标签：
-     *  - 仅含设备识别字段（编码/名称/类型/IP/位置），不含租户信息，避免贴标泄露租户归属
+     * 设备二维码信息（V1.2.7 / P0-1 扫码核验）
+     * 返回设备信息供 PC 弹窗展示 + 扫码令牌（二维码只编码扫码 URL，不含 IP/名称/位置等明文）：
      *  - 跨租户防探：checkTenantPermission 拦截非本租户设备
-     *  - 后续小程序/APP 扫码后凭 deviceCode 走登录态接口查详情，二维码本身不做公开查询入口
+     *  - 扫码后由 H5 登录态接口凭令牌解析设备，不在二维码中暴露任何设备明文信息
      */
     public Map<String, Object> getQrcodeInfo(Long id) {
         Device device = deviceMapper.selectById(id);
@@ -207,6 +207,7 @@ public class DeviceService {
         info.put("deviceType", device.getDeviceType());
         info.put("ipAddress", device.getIpAddress());
         info.put("location", device.getLocation());
+        info.put("scanToken", deviceQrTokenService.createToken(device.getId()));
         return info;
     }
 

@@ -55,7 +55,7 @@ export default {
   },
   created() {
     if (getToken()) {
-      this.$router.replace('/m/home')
+      this.$router.replace(this.targetRoute())
       return
     }
     const query = this.$route.query
@@ -72,6 +72,14 @@ export default {
     }
   },
   methods: {
+    // 登录成功后回跳扫码/目标页（仅允许站内 /m/ 路径，防开放重定向）
+    targetRoute() {
+      const redirect = this.$route.query.redirect
+      if (typeof redirect === 'string' && redirect.startsWith('/m/') && !redirect.startsWith('/m/login')) {
+        return redirect
+      }
+      return '/m/home'
+    },
     sendCode() {
       if (!/^1[3-9]\d{9}$/.test(this.phone)) {
         Toast('请输入正确的手机号')
@@ -112,15 +120,15 @@ export default {
         localStorage.setItem('Admin-User', JSON.stringify(res.data.user))
         if (bind.bound) {
           Toast('登录成功，微信消息已绑定')
-          this.$router.replace('/m/home')
+          this.$router.replace(this.targetRoute())
           return
         }
         Toast('登录成功')
         const message = bind.message || '微信消息未绑定，可稍后在联系人页绑定。'
         this.$dialog.alert({ title: '微信绑定提示', message }).then(() => {
-          this.$router.replace('/m/home')
+          this.$router.replace(this.targetRoute())
         }).catch(() => {
-          this.$router.replace('/m/home')
+          this.$router.replace(this.targetRoute())
         })
       }).catch(() => {
         this.loading = false

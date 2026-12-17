@@ -99,7 +99,7 @@
       <div v-else class="qr-body">
         <div class="qr-left">
           <div id="qrContainer" class="qr-canvas"></div>
-          <div class="qr-tip">扫码识别设备 · 贴于设备机柜/外壳</div>
+          <div class="qr-tip">扫码打开设备核验页 · 需登录</div>
         </div>
         <div class="qr-right">
           <div class="qr-info">
@@ -178,14 +178,13 @@ export default {
           const el = document.getElementById('qrContainer')
           if (!el) return
           el.innerHTML = ''
-          const text = JSON.stringify({
-            t: 'device',
-            c: info.deviceCode,
-            n: info.deviceName,
-            ty: info.deviceType,
-            ip: info.ipAddress || '',
-            loc: info.location || ''
-          })
+          if (!info.scanToken) {
+            this.$modal.msgError('设备扫码令牌生成失败，请稍后重试')
+            return
+          }
+          // 二维码只编码 H5 扫码核验 URL + 签名令牌，不含 IP/名称/位置等明文信息
+          const base = (process.env.VUE_APP_H5_BASE_URL || window.location.origin).replace(/\/+$/, '')
+          const text = base + '/m/device-scan?t=' + encodeURIComponent(info.scanToken)
           new QRCode(el, {
             text: text,
             width: 180,

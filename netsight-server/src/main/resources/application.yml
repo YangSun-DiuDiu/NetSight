@@ -78,6 +78,9 @@ aes:
 
 # NetSight 业务配置
 netsight:
+  # 设备二维码扫码令牌签名密钥（留空回退 jwt.secret；独立配置后轮换密钥会使旧标签失效）
+  device-qr:
+    secret: ${DEVICE_QR_SECRET:}
   # 短信验证码：模板、签名、余额全部由消息平台管理；dev 由 MockSmsCodeSender 接管
   sms:
     expire-minutes: 5

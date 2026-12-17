@@ -14,7 +14,8 @@ import static org.mockito.Mockito.mock;
 class DeviceServiceReadOnlyTest {
 
     private final DeviceService service = new DeviceService(
-            mock(DeviceMapper.class), mock(EdgeGatewayMapper.class), mock(DeviceTopologyMapper.class));
+            mock(DeviceMapper.class), mock(EdgeGatewayMapper.class), mock(DeviceTopologyMapper.class),
+            mock(DeviceQrTokenService.class));
 
     @Test
     void addIsRejected() {

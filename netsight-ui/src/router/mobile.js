@@ -56,6 +56,13 @@ const mobileRoutes = [
     component: () => import('@/views/m/inspection-detail'),
     hidden: true,
     meta: { title: '点检填报', requireAuth: true }
+  },
+  {
+    path: '/m/device-scan',
+    name: 'MDeviceScan',
+    component: () => import('@/views/m/device-scan'),
+    hidden: true,
+    meta: { title: '设备扫码核验', requireAuth: true }
   }
 ]
 

@@ -1,5 +1,6 @@
 package com.netsight.gateway.localapi;
 
+import com.netsight.gateway.connector.CloudClient;
 import com.netsight.gateway.core.ConfigHolder;
 import com.netsight.gateway.core.RuntimeState;
 import com.netsight.gateway.sync.InventorySync;
@@ -30,6 +31,7 @@ public class LocalDeviceService {
     private final MappingSync mappingSync;
     private final InventorySync inventorySync;
     private final RuntimeState runtimeState;
+    private final CloudClient cloudClient;
 
     public List<MappingDevice> list() {
         return store.read().getDevices();
@@ -126,19 +128,11 @@ public class LocalDeviceService {
     }
 
     private String nextCode() {
-        String gatewayCode = configHolder.getConfig().getGatewayCode();
-        String prefix = "DEV-" + gatewayCode + "-";
-        int max = 0;
-        for (MappingDevice d : store.read().getDevices()) {
-            String code = d.getDeviceCode();
-            if (code != null && code.startsWith(prefix)) {
-                try {
-                    max = Math.max(max, Integer.parseInt(code.substring(prefix.length())));
-                } catch (NumberFormatException ignored) {
-                }
-            }
+        String code = cloudClient.nextDeviceCode();
+        if (!StringUtils.hasText(code)) {
+            throw new IllegalArgumentException("无法从云端获取设备编码，请检查云端连接后重试");
         }
-        return prefix + String.format("%04d", max + 1);
+        return code;
     }
 
     private void validateCode(String code) {

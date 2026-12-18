@@ -135,6 +135,41 @@ public class CloudClient {
         return null;
     }
 
+    /**
+     * 新增设备前向云端申请短编码：POST /edge/config/devices/next-code。
+     * 成功返回 data.deviceCode（如 34-DV2612190001），失败返回 null。
+     */
+    public String nextDeviceCode() {
+        String base = base();
+        if (base == null) {
+            return null;
+        }
+        try {
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(base + "/edge/config/devices/next-code"))
+                    .timeout(Duration.ofMillis(configHolder.getConfig().getCloud().getTimeoutMs()))
+                    .header("X-Gateway-Token", configHolder.getConfig().getCloud().getGatewayToken())
+                    .header("X-Netsight-Tenant-Id", String.valueOf(tenantId()))
+                    .POST(HttpRequest.BodyPublishers.noBody())
+                    .build();
+            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() != 200) {
+                log.warn("申请设备编码失败: HTTP {}", resp.statusCode());
+                return null;
+            }
+            JsonNode root = mapper.readTree(resp.body());
+            if (root.path("code").asInt(0) != 200) {
+                log.warn("申请设备编码失败: {}", truncate(resp.body(), 200));
+                return null;
+            }
+            String code = root.path("data").path("deviceCode").asText("");
+            return code.isBlank() ? null : code;
+        } catch (Exception e) {
+            log.warn("申请设备编码异常: {}", e.getMessage());
+            return null;
+        }
+    }
+
     public SyncResponse syncDevices(String body) {
         String base = base();
         if (base == null) {

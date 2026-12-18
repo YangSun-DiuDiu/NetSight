@@ -1,5 +1,6 @@
 package com.netsight.gateway.localapi;
 
+import com.netsight.gateway.connector.CloudClient;
 import com.netsight.gateway.core.ConfigHolder;
 import com.netsight.gateway.core.RuntimeState;
 import com.netsight.gateway.sync.InventorySync;
@@ -34,7 +35,9 @@ class LocalDeviceServiceTest {
         MappingSync mappingSync = mock(MappingSync.class);
         InventorySync inventorySync = mock(InventorySync.class);
         RuntimeState runtimeState = new RuntimeState();
-        LocalDeviceService service = new LocalDeviceService(holder, store, mappingSync, inventorySync, runtimeState);
+        CloudClient cloudClient = mock(CloudClient.class);
+        when(cloudClient.nextDeviceCode()).thenReturn("34-DV2612190001");
+        LocalDeviceService service = new LocalDeviceService(holder, store, mappingSync, inventorySync, runtimeState, cloudClient);
 
         LocalDeviceRequest req = new LocalDeviceRequest();
         req.setDeviceName("测试枪机");
@@ -43,7 +46,7 @@ class LocalDeviceServiceTest {
 
         MappingDevice device = service.create(req);
 
-        assertEquals("DEV-GW-TEST-01-0001", device.getDeviceCode());
+        assertEquals("34-DV2612190001", device.getDeviceCode());
         assertEquals("ping", device.getCollectType());
         assertEquals(0, device.getCollectPort());
         verify(mappingSync).reloadLocal();
@@ -58,7 +61,7 @@ class LocalDeviceServiceTest {
         when(holder.getConfig()).thenReturn(cfg);
 
         LocalInventoryStore store = new LocalInventoryStore(temp.resolve("mapping.json"));
-        LocalDeviceService service = new LocalDeviceService(holder, store, mock(MappingSync.class), mock(InventorySync.class), new RuntimeState());
+        LocalDeviceService service = new LocalDeviceService(holder, store, mock(MappingSync.class), mock(InventorySync.class), new RuntimeState(), mock(CloudClient.class));
 
         LocalDeviceRequest req = new LocalDeviceRequest();
         req.setDeviceName("坏IP");
@@ -79,7 +82,9 @@ class LocalDeviceServiceTest {
         MappingSync mappingSync = mock(MappingSync.class);
         InventorySync inventorySync = mock(InventorySync.class);
         RuntimeState runtimeState = new RuntimeState();
-        LocalDeviceService service = new LocalDeviceService(holder, store, mappingSync, inventorySync, runtimeState);
+        CloudClient cloudClient = mock(CloudClient.class);
+        when(cloudClient.nextDeviceCode()).thenReturn("34-DV2612190001");
+        LocalDeviceService service = new LocalDeviceService(holder, store, mappingSync, inventorySync, runtimeState, cloudClient);
 
         LocalDeviceRequest req = new LocalDeviceRequest();
         req.setDeviceName("待删除枪机");

@@ -8,6 +8,7 @@ import com.netsight.modules.system.dto.DeviceInventorySyncRequest;
 import com.netsight.modules.system.dto.DeviceInventorySyncResult;
 import com.netsight.modules.system.entity.Device;
 import com.netsight.modules.system.entity.EdgeGateway;
+import com.netsight.modules.system.service.DeviceCodeService;
 import com.netsight.modules.system.service.DeviceInventorySyncService;
 import com.netsight.modules.system.service.DeviceService;
 import com.netsight.modules.system.service.EdgeGatewayService;
@@ -43,6 +44,22 @@ public class EdgeConfigController {
     private final EdgeGatewayService edgeGatewayService;
     private final DeviceService deviceService;
     private final DeviceInventorySyncService deviceInventorySyncService;
+    private final DeviceCodeService deviceCodeService;
+
+    /**
+     * 网关新增设备前取短编码：POST /edge/config/devices/next-code
+     * Header: X-Gateway-Token: <网关Token>
+     * 租户取网关归属，返回 data.deviceCode，例如 34-DV2612190001。
+     */
+    @PostMapping("/devices/next-code")
+    public R<Map<String, Object>> nextDeviceCode(@RequestHeader("X-Gateway-Token") String token) {
+        EdgeGateway gateway = edgeGatewayService.getByToken(token);
+        if (gateway == null) {
+            throw new ServiceException(ResultCode.GATEWAY_TOKEN_INVALID);
+        }
+        String code = deviceCodeService.generate(gateway.getTenantId());
+        return R.ok(Map.of("deviceCode", code));
+    }
 
     /**
      * 云端采集清单下发（mapping.json 数据源）

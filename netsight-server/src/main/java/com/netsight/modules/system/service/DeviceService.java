@@ -43,6 +43,7 @@ public class DeviceService {
     private final EdgeGatewayMapper edgeGatewayMapper;
     private final DeviceTopologyMapper deviceTopologyMapper;
     private final DeviceQrTokenService deviceQrTokenService;
+    private final DeviceCodeService deviceCodeService;
 
     /**
      * 分页查询设备（租户隔离；列表回显网关名与拓扑上级名）
@@ -76,7 +77,7 @@ public class DeviceService {
         }
         // 设备编码唯一
         if (device.getDeviceCode() == null || device.getDeviceCode().isBlank()) {
-            device.setDeviceCode("DEV" + System.currentTimeMillis() + randomSuffix());
+            device.setDeviceCode(deviceCodeService.generate(device.getTenantId()));
         }
         Long count = deviceMapper.selectCount(new LambdaQueryWrapper<Device>()
                 .eq(Device::getDeviceCode, device.getDeviceCode()));

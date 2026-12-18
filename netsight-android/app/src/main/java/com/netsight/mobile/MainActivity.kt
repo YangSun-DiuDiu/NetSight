@@ -247,6 +247,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun launchScanner() {
         val options = ScanOptions().apply {
+            setCaptureActivity(PortraitCaptureActivity::class.java)
             setPrompt(getString(R.string.scan_prompt))
             setBeepEnabled(true)
             setOrientationLocked(true)

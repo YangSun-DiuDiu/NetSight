@@ -6,6 +6,7 @@
     <string name="load_error_desc">请检查网络连接后重试</string>
     <string name="retry">重新加载</string>
     <string name="scan_prompt">将设备二维码放入取景框内</string>
+    <string name="scan_close">退出扫码</string>
     <string name="scan_invalid">不是有效的设备二维码</string>
     <string name="camera_permission_denied">需要相机权限才能扫码核验设备</string>
     <string name="file_chooser_title">选择照片</string>

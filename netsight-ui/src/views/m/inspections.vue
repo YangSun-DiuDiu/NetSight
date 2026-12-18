@@ -2,7 +2,6 @@
   <div class="m-inspections linear-theme">
     <van-nav-bar title="我的点检" class="light-navbar">
       <template slot="right">
-        <span class="nav-pill" @click="goOrders">我的工单</span>
         <van-icon name="share-o" size="20" color="#5e6ad2" class="nav-icon" @click="handleLogout" />
       </template>
     </van-nav-bar>
@@ -160,9 +159,6 @@ export default {
     },
     goDetail(id) {
       this.$router.push('/m/inspection/' + id)
-    },
-    goOrders() {
-      this.$router.push('/m/orders')
     },
     dateStr(v) {
       return v ? String(v).slice(0, 10) : ''

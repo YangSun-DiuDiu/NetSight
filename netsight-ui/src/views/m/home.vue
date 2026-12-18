@@ -81,7 +81,7 @@ export default {
     userName() {
       try {
         const u = JSON.parse(localStorage.getItem('Admin-User') || '{}')
-        return u.nickName || u.userName || '维修人员'
+        return u.realName || u.username || u.nickName || u.userName || '维修人员'
       } catch (e) {
         return '维修人员'
       }

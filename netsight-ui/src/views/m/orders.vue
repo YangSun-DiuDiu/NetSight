@@ -1,9 +1,7 @@
 <template>
   <div class="m-orders linear-theme">
-    <van-nav-bar class="light-navbar">
+    <van-nav-bar title="我的工单" class="light-navbar">
       <template slot="right">
-        <span class="nav-pill" @click="goInspections">我的点检</span>
-        <span class="nav-pill" @click="goOutRequests">领料申请</span>
         <van-icon name="share-o" size="20" color="#5e6ad2" class="nav-icon" @click="handleLogout" />
       </template>
     </van-nav-bar>
@@ -120,12 +118,6 @@ export default {
     },
     goDetail(id) {
       this.$router.push('/m/order/' + id)
-    },
-    goOutRequests() {
-      this.$router.push('/m/out-requests')
-    },
-    goInspections() {
-      this.$router.push('/m/inspections')
     },
     handleLogout() {
       Dialog.confirm({

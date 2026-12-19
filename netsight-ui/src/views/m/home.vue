@@ -2,7 +2,7 @@
   <div class="m-home linear-theme">
     <van-nav-bar title="工作台" class="light-navbar">
       <template slot="right">
-        <van-icon name="share-o" size="20" color="#5e6ad2" class="nav-icon" @click="handleLogout" />
+        <van-icon name="share-o" size="20" color="#a5adff" class="nav-icon" @click="handleLogout" />
       </template>
     </van-nav-bar>
 
@@ -165,14 +165,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -192,7 +184,7 @@ export default {
 }
 .nav-icon {
   padding: 6px;
-  background: #f3f4f6;
+  background: var(--surface-2);
   border-radius: 8px;
 }
 
@@ -223,13 +215,13 @@ export default {
 .inspect-card {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 16px;
+  border-radius: 12px;
   padding: 18px;
   margin-bottom: 12px;
   transition: background 0.15s ease;
 }
 .inspect-card:active {
-  background: #f5f6f7;
+  background: var(--surface-hover);
 }
 .inspect-head {
   display: flex;
@@ -258,10 +250,10 @@ export default {
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
   font-size: 13px;
-  color: #dc2626;
+  color: var(--danger);
 }
 .overdue-arrow {
-  color: #f0a3a3;
+  color: var(--danger);
 }
 
 .approval-card {
@@ -271,13 +263,13 @@ export default {
   gap: 12px;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 15px 16px;
   margin-bottom: 12px;
   transition: background 0.15s ease;
 }
 .approval-card:active {
-  background: #f5f6f7;
+  background: var(--surface-hover);
 }
 .approval-sub {
   margin-top: 5px;
@@ -306,12 +298,12 @@ export default {
   flex: 1;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 14px 16px;
   transition: background 0.15s ease;
 }
 .order-card:active {
-  background: #f5f6f7;
+  background: var(--surface-hover);
 }
 .order-num {
   margin-top: 8px;

@@ -126,14 +126,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;

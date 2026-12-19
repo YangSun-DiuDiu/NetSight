@@ -2,7 +2,7 @@
   <div class="m-orders linear-theme">
     <van-nav-bar title="我的工单" class="light-navbar">
       <template slot="right">
-        <van-icon name="share-o" size="20" color="#5e6ad2" class="nav-icon" @click="handleLogout" />
+        <van-icon name="share-o" size="20" color="#a5adff" class="nav-icon" @click="handleLogout" />
       </template>
     </van-nav-bar>
     <van-tabs v-model="active" @change="onTabChange" class="light-tabs" line-width="24px">
@@ -149,14 +149,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -213,7 +205,7 @@ export default {
   transition: background 0.15s ease;
 }
 .order-card:active {
-  background: #f5f6f7;
+  background: var(--surface-hover);
 }
 .card-header {
   display: flex;
@@ -235,10 +227,10 @@ export default {
   border-radius: 9999px;
   line-height: 1.6;
 }
-.pill-warn { background: #fff7e6; color: #b45309; }
-.pill-primary { background: #eef0ff; color: #5e6ad2; }
-.pill-success { background: #e8f7ee; color: #15803d; }
-.pill-default { background: #f3f4f6; color: #6b7280; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-primary { background: var(--primary-soft); color: var(--primary-ink); }
+.pill-success { background: var(--success-soft); color: var(--success); }
+.pill-default { background: var(--neutral-soft); color: var(--ink-subtle); }
 .card-title {
   font-size: 16px;
   font-weight: 600;
@@ -261,7 +253,7 @@ export default {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #c7cbe8;
+  background: #4e5bbf;
   margin-right: 8px;
   flex-shrink: 0;
 }
@@ -271,17 +263,17 @@ export default {
 }
 .nav-pill {
   font-size: 13px;
-  color: #5e6ad2;
+  color: var(--primary-ink);
   font-weight: 500;
   margin-right: 12px;
   padding: 5px 10px;
-  background: #eef0ff;
+  background: var(--primary-soft);
   border-radius: 9999px;
   line-height: 1.2;
 }
 .nav-icon {
   padding: 6px;
-  background: #f3f4f6;
+  background: var(--surface-2);
   border-radius: 8px;
 }
 </style>

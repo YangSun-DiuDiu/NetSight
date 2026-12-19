@@ -342,14 +342,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   padding-bottom: 80px;
@@ -531,6 +523,6 @@ export default {
   font-weight: 500;
 }
 ::v-deep .lavender-btn:active {
-  background: #828fff;
+  background: var(--primary-hover);
 }
 </style>

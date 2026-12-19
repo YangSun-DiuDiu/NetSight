@@ -10,6 +10,7 @@ import 'vant/lib/index.css'
 
 import '@/assets/styles/index.scss' // global css
 import '@/assets/styles/ruoyi.scss' // ruoyi css
+import '@/assets/styles/mobile-linear.scss' // H5 (views/m) Linear dark theme
 import App from './App'
 import store from './store'
 import router from './router'

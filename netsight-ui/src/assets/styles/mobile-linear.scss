@@ -1,0 +1,411 @@
+/*
+ * NetSight H5 · Linear dark theme
+ * Design reference: awesome-design-md/design-md/linear.app/DESIGN.md
+ * 仅作用于移动端 /m/* 页面（根节点统一挂 .linear-theme），不影响 PC 端 Element Plus 页面。
+ */
+
+.linear-theme {
+  /* Canvas & surfaces */
+  --canvas: #010102;
+  --surface: #0f1011;
+  --surface-2: #141516;
+  --surface-3: #18191a;
+  --surface-hover: #191a1b;
+
+  /* Borders */
+  --hairline: #23252a;
+  --hairline-strong: #34343a;
+
+  /* Ink */
+  --ink: #f7f8f8;
+  --ink-muted: #d0d6e0;
+  --ink-subtle: #8a8f98;
+  --ink-faint: #62666d;
+
+  /* Brand accent (single accent) */
+  --primary: #5e6ad2;
+  --primary-hover: #828fff;
+  --primary-soft: rgba(94, 106, 210, 0.16);
+  --primary-ink: #a5adff;
+
+  /* Semantic */
+  --success: #4ac26b;
+  --success-soft: rgba(39, 166, 68, 0.16);
+  --success-line: rgba(74, 194, 107, 0.42);
+  --warn: #e5b567;
+  --warn-soft: rgba(214, 161, 90, 0.16);
+  --warn-line: rgba(229, 181, 103, 0.42);
+  --danger: #ff7b8a;
+  --danger-soft: rgba(224, 93, 111, 0.16);
+  --danger-line: rgba(255, 123, 138, 0.42);
+  --neutral-soft: rgba(138, 143, 152, 0.12);
+  --neutral-line: #34343a;
+
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.linear-theme * {
+  box-sizing: border-box;
+}
+
+/* =========================================================
+ * Vant 2 shared components — dark overrides
+ * ======================================================= */
+
+/* NavBar */
+.linear-theme .van-nav-bar {
+  background: var(--surface);
+  color: var(--ink);
+}
+.linear-theme .van-nav-bar__title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.linear-theme .van-nav-bar .van-icon,
+.linear-theme .van-nav-bar__text {
+  color: var(--ink);
+}
+.linear-theme .van-nav-bar::after {
+  background-color: var(--hairline);
+  opacity: 0.6;
+}
+
+/* Tabs */
+.linear-theme .van-tabs__wrap {
+  background: var(--surface);
+}
+.linear-theme .van-tabs__nav {
+  background: var(--surface);
+}
+.linear-theme .van-tab {
+  color: var(--ink-subtle);
+  background: var(--surface);
+}
+.linear-theme .van-tab--active {
+  color: var(--ink);
+  font-weight: 600;
+}
+.linear-theme .van-tabs__line {
+  background-color: var(--primary);
+}
+.linear-theme .van-tabs__content {
+  background: transparent;
+}
+
+/* Cell / CellGroup */
+.linear-theme .van-cell-group {
+  background: var(--surface);
+}
+.linear-theme .van-cell {
+  background: var(--surface);
+  color: var(--ink);
+}
+.linear-theme .van-cell::after {
+  border-color: var(--hairline);
+}
+.linear-theme .light-group .van-cell {
+  background: transparent;
+}
+.linear-theme .van-cell__title,
+.linear-theme .van-cell__value,
+.linear-theme .van-cell__label,
+.linear-theme .van-cell__right-icon {
+  color: var(--ink);
+}
+.linear-theme .van-cell__label {
+  color: var(--ink-subtle);
+}
+.linear-theme .van-cell__value {
+  color: var(--ink-muted);
+}
+.linear-theme .van-cell:active {
+  background: var(--surface-hover);
+}
+.linear-theme .van-cell-group--inset {
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+/* Field */
+.linear-theme .van-field {
+  background: transparent;
+}
+.linear-theme .van-field__label {
+  color: var(--ink-muted);
+}
+.linear-theme .van-field__control {
+  color: var(--ink);
+  caret-color: var(--primary);
+}
+.linear-theme .van-field__control::placeholder {
+  color: var(--ink-faint);
+}
+.linear-theme .van-field__icon,
+.linear-theme .van-field__clear,
+.linear-theme .van-field__right-icon {
+  color: var(--ink-subtle);
+}
+
+/* Button */
+.linear-theme .van-button {
+  border-radius: 8px;
+  font-weight: 500;
+}
+.linear-theme .van-button--default {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--ink);
+}
+.linear-theme .van-button--default:active {
+  background: var(--surface-3);
+}
+.linear-theme .van-button--primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+.linear-theme .van-button--info {
+  background: var(--surface-2);
+  border-color: var(--hairline-strong);
+  color: var(--ink-muted);
+}
+.linear-theme .van-button--danger {
+  background: var(--danger);
+  border-color: var(--danger);
+}
+.linear-theme .van-button--plain {
+  background: transparent;
+  border-color: var(--hairline-strong);
+  color: var(--ink-muted);
+}
+.linear-theme .van-button--disabled {
+  opacity: 0.45;
+}
+.linear-theme .van-button--small {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.linear-theme .van-button--normal {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+/* Tag */
+.linear-theme .van-tag {
+  border-radius: 9999px;
+  padding: 2px 10px;
+  font-weight: 500;
+}
+.linear-theme .van-tag--default {
+  background: var(--neutral-soft);
+  color: var(--ink-subtle);
+}
+.linear-theme .van-tag--primary {
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+}
+.linear-theme .van-tag--success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.linear-theme .van-tag--warning {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.linear-theme .van-tag--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.linear-theme .van-tag--plain {
+  background: transparent;
+  border-color: currentColor;
+}
+
+/* Empty / Loading / PullRefresh / List */
+.linear-theme .van-empty__description {
+  color: var(--ink-subtle);
+}
+.linear-theme .van-loading__spinner {
+  color: var(--primary);
+}
+.linear-theme .van-loading__text,
+.linear-theme .van-list__finished-text,
+.linear-theme .van-list__error-text,
+.linear-theme .van-pull-refresh__head {
+  color: var(--ink-subtle);
+}
+.linear-theme .van-list__loading {
+  color: var(--ink-subtle);
+}
+
+/* Radio / Checkbox */
+.linear-theme .van-radio__label,
+.linear-theme .van-checkbox__label {
+  color: var(--ink);
+}
+.linear-theme .van-radio__icon .van-icon,
+.linear-theme .van-checkbox__icon .van-icon {
+  background: transparent;
+  border-color: var(--hairline-strong);
+}
+.linear-theme .van-radio__icon--checked .van-icon,
+.linear-theme .van-checkbox__icon--checked .van-icon {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+/* Stepper */
+.linear-theme .van-stepper__minus,
+.linear-theme .van-stepper__plus {
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--hairline-strong);
+}
+.linear-theme .van-stepper__input {
+  background: var(--surface-2);
+  color: var(--ink);
+  border-color: var(--hairline-strong);
+}
+
+/* Switch */
+.linear-theme .van-switch {
+  background: var(--hairline-strong);
+  border-color: var(--hairline-strong);
+}
+.linear-theme .van-switch--on {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.linear-theme .van-switch__node {
+  background: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* Uploader */
+.linear-theme .van-uploader__upload {
+  background: var(--surface-2);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 8px;
+  color: var(--ink-subtle);
+}
+.linear-theme .van-uploader__upload-icon {
+  color: var(--ink-subtle);
+}
+.linear-theme .van-uploader__preview-delete {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+/* Steps */
+.linear-theme .van-steps {
+  background: transparent;
+  color: var(--ink-muted);
+}
+.linear-theme .van-step__title,
+.linear-theme .van-step__desc {
+  color: var(--ink-muted);
+}
+.linear-theme .van-step--finish .van-step__title {
+  color: var(--ink);
+}
+.linear-theme .van-step__circle {
+  background: var(--hairline-strong);
+}
+.linear-theme .van-step--finish .van-step__circle {
+  background: var(--primary);
+}
+.linear-theme .van-step__line {
+  background: var(--hairline);
+}
+
+/* Popup / Picker / ActionSheet / Dialog / ImagePreview (teleported to body) */
+.van-popup,
+.van-picker__columns {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.van-popup--bottom {
+  background: var(--surface-2);
+}
+.van-picker__toolbar {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--hairline);
+}
+.van-picker__cancel {
+  color: var(--ink-subtle);
+}
+.van-picker__confirm {
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.van-picker__title {
+  color: var(--ink);
+  font-weight: 600;
+}
+.van-picker-column__item {
+  color: var(--ink-subtle);
+}
+.van-picker-column__item--selected {
+  color: var(--ink);
+  font-weight: 600;
+}
+.van-picker__mask {
+  background-image: linear-gradient(180deg, rgba(20, 21, 22, 0.92), rgba(20, 21, 22, 0.38)),
+    linear-gradient(0deg, rgba(20, 21, 22, 0.92), rgba(20, 21, 22, 0.38));
+}
+.van-picker__frame::after {
+  border-color: var(--hairline-strong);
+}
+.van-popup__close-icon {
+  color: var(--ink-subtle);
+}
+.van-action-sheet__item,
+.van-action-sheet__cancel {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.van-action-sheet__header {
+  color: var(--ink);
+}
+.van-action-sheet__gap {
+  background: var(--canvas);
+}
+.van-dialog {
+  background: var(--surface-2);
+}
+.van-dialog__header {
+  color: var(--ink);
+}
+.van-dialog__message {
+  color: var(--ink-muted);
+}
+.van-dialog__cancel {
+  color: var(--ink-subtle);
+  border-color: var(--hairline);
+}
+.van-dialog__confirm {
+  color: var(--primary-ink);
+  border-color: var(--hairline);
+}
+.van-dialog__footer::after {
+  border-color: var(--hairline);
+}
+.van-image-preview {
+  background: #000000;
+}
+.van-image-preview__index {
+  color: var(--ink);
+}
+
+/* Toast */
+.van-toast {
+  background: rgba(24, 25, 26, 0.94);
+  color: var(--ink);
+}

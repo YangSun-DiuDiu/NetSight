@@ -140,16 +140,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  /* Linear light tokens */
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-  --primary-hover: #828fff;
-
   min-height: 100vh;
   background: var(--canvas);
   padding: 80px 0 40px;

@@ -253,14 +253,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -309,7 +301,7 @@ export default {
 .section-card {
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 16px;
   margin-bottom: 12px;
 }
@@ -440,11 +432,11 @@ export default {
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--hairline);
-  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
 }
 .comment-field {
   padding: 8px 10px;
-  background: #f7f8fa;
+  background: var(--surface-2);
   border-radius: 10px;
   margin-bottom: 10px;
 }

@@ -11,10 +11,10 @@
       v-model="active"
       @change="handleTabChange"
       class="approval-tabs"
-      color="#5e6ad2"
+      color="#a5adff"
       line-width="28px"
-      title-active-color="#1f2937"
-      title-inactive-color="#9ca3af"
+      title-active-color="#f7f8f8"
+      title-inactive-color="#8a8f98"
     >
       <van-tab :title="todoTitle" name="todo"></van-tab>
       <van-tab :title="doneTitle" name="done"></van-tab>
@@ -228,14 +228,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -282,11 +274,11 @@ export default {
   padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: 14px;
+  border-radius: 12px;
   transition: background 0.15s ease;
 }
 .approval-card:active {
-  background: #f5f6f7;
+  background: var(--surface-hover);
 }
 .card-top {
   display: flex;
@@ -312,7 +304,7 @@ export default {
 .card-comment {
   margin-top: 8px;
   padding: 8px 10px;
-  background: #f7f8fa;
+  background: var(--surface-2);
   border-radius: 8px;
   font-size: 12.5px;
   color: var(--ink-muted);

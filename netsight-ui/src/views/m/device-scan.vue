@@ -12,7 +12,7 @@
       </div>
 
       <div v-else-if="errorMsg" class="state-box">
-        <van-icon name="warning-o" size="40" color="#dc2626" />
+        <van-icon name="warning-o" size="40" color="#ff7b8a" />
         <div class="state-title">{{ errorMsg }}</div>
         <div class="state-sub">请确认扫描的是 netsight业务平台生成的设备二维码</div>
         <van-button block class="lavender-btn" @click="goHome">返回工作台</van-button>
@@ -232,14 +232,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
@@ -266,8 +258,8 @@ export default {
   display: inline-block;
   padding: 4px 10px;
   border-radius: 9999px;
-  background: #eef0ff;
-  color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
   font-size: 12px;
   font-weight: 500;
 }
@@ -301,10 +293,10 @@ export default {
   border-radius: 12px;
   border: 1px solid transparent;
 }
-.banner-success { background: #e8f7ee; border-color: #bbf7d0; color: #15803d; }
-.banner-danger { background: #fee2e2; border-color: #fecaca; color: #b91c1c; }
-.banner-warn { background: #fff7e6; border-color: #fde68a; color: #b45309; }
-.banner-default { background: #f3f4f6; border-color: #e5e7eb; color: #4b5563; }
+.banner-success { background: var(--success-soft); border-color: var(--success-line); color: var(--success); }
+.banner-danger { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
+.banner-warn { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
+.banner-default { background: var(--neutral-soft); border-color: var(--neutral-line); color: var(--ink-muted); }
 .result-title {
   font-size: 16px;
   font-weight: 600;
@@ -373,19 +365,19 @@ export default {
   border-radius: 9999px;
   line-height: 1.6;
 }
-.pill-warn { background: #fff7e6; color: #b45309; }
-.pill-primary { background: #eef0ff; color: #5e6ad2; }
-.pill-success { background: #e8f7ee; color: #15803d; }
-.pill-danger { background: #fee2e2; color: #dc2626; }
-.pill-default { background: #f3f4f6; color: #6b7280; }
+.pill-warn { background: var(--warn-soft); color: var(--warn); }
+.pill-primary { background: var(--primary-soft); color: var(--primary-ink); }
+.pill-success { background: var(--success-soft); color: var(--success); }
+.pill-danger { background: var(--danger-soft); color: var(--danger); }
+.pill-default { background: var(--neutral-soft); color: var(--ink-subtle); }
 
 /* 工单核验卡片 */
 .order-card {
-  border-left: 3px solid #e5e7eb;
+  border-left: 3px solid var(--hairline-strong);
 }
-.order-card.match-match { border-left-color: #16a34a; }
-.order-card.match-mismatch { border-left-color: #dc2626; }
-.order-card.match-unverifiable { border-left-color: #d97706; }
+.order-card.match-match { border-left-color: var(--success); }
+.order-card.match-mismatch { border-left-color: var(--danger); }
+.order-card.match-unverifiable { border-left-color: var(--warn); }
 .order-head {
   display: flex;
   justify-content: space-between;
@@ -405,9 +397,9 @@ export default {
   border-radius: 9999px;
   line-height: 1.6;
 }
-.tag-match { background: #e8f7ee; color: #15803d; }
-.tag-mismatch { background: #fee2e2; color: #dc2626; }
-.tag-unverifiable { background: #fff7e6; color: #b45309; }
+.tag-match { background: var(--success-soft); color: var(--success); }
+.tag-mismatch { background: var(--danger-soft); color: var(--danger); }
+.tag-unverifiable { background: var(--warn-soft); color: var(--warn); }
 .order-status-row {
   display: flex;
   align-items: center;
@@ -438,7 +430,7 @@ export default {
   font-size: 12.5px;
 }
 .compare-table th {
-  background: #f5f6fa;
+  background: var(--surface-2);
   color: var(--ink-muted);
   font-weight: 500;
   padding: 6px 4px;
@@ -448,14 +440,14 @@ export default {
 .compare-table td {
   padding: 6px 4px;
   color: var(--ink);
-  border-bottom: 1px solid #f0f1f3;
+  border-bottom: 1px solid var(--hairline);
   word-break: break-all;
   vertical-align: top;
 }
 .compare-table th:nth-child(1), .compare-table td:nth-child(1) { width: 64px; }
 .row-diff td {
-  background: #fff1f2;
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-weight: 500;
 }
 .basis {
@@ -467,8 +459,8 @@ export default {
   margin-top: 8px;
   padding: 8px 10px;
   border-radius: 8px;
-  background: #fff1f2;
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -476,7 +468,7 @@ export default {
   margin-top: 10px;
   text-align: center;
   font-size: 13px;
-  color: #15803d;
+  color: var(--success);
   font-weight: 500;
 }
 
@@ -510,6 +502,6 @@ export default {
   font-weight: 500;
 }
 ::v-deep .lavender-btn:active {
-  background: #828fff;
+  background: var(--primary-hover);
 }
 </style>

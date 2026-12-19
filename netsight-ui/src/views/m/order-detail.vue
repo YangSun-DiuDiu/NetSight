@@ -186,7 +186,7 @@
         :class="{ 'part-picked': isPicked(p) }"
         @click="togglePart(p)"
       >
-        <van-icon v-if="isPicked(p)" name="success" color="#5e6ad2" slot="right-icon" />
+        <van-icon v-if="isPicked(p)" name="success" color="#a5adff" slot="right-icon" />
       </van-cell>
       <div class="part-picker-footer">
         <div class="part-picker-cancel" @click="showPartPicker = false">取消</div>
@@ -536,14 +536,6 @@ export default {
 
 <style scoped>
 .linear-theme {
-  --canvas: #f7f8f8;
-  --surface: #ffffff;
-  --hairline: #e6e7ea;
-  --ink: #1f2937;
-  --ink-muted: #6b7280;
-  --ink-subtle: #9ca3af;
-  --primary: #5e6ad2;
-
   min-height: 100vh;
   background: var(--canvas);
   padding-bottom: 80px;
@@ -636,15 +628,15 @@ export default {
   margin-bottom: 8px;
 }
 .badge-ai {
-  background: #eef0ff;
-  color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
 }
 .badge-fallback {
-  background: #fff7e6;
-  color: #b45309;
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 .badge-muted {
-  background: #f3f4f6;
+  background: var(--neutral-soft);
   color: var(--ink-muted);
 }
 .ai-answer {
@@ -664,8 +656,8 @@ export default {
 }
 .ai-source-tag {
   margin: 0 6px 6px 0;
-  color: var(--primary);
-  border-color: #c7cbe8;
+  color: var(--primary-ink);
+  border-color: var(--hairline-strong);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -693,7 +685,7 @@ export default {
   color: var(--ink);
 }
 .part-selected {
-  color: var(--primary);
+  color: var(--primary-ink);
   font-size: 15px;
 }
 .part-placeholder {
@@ -748,13 +740,13 @@ export default {
   margin-top: 2px;
 }
 .out-remark {
-  color: #b45309;
+  color: var(--warn);
 }
 .out-resubmit {
   float: right;
   margin-top: 6px;
   border-color: var(--primary);
-  color: var(--primary);
+  color: var(--primary-ink);
 }
 .part-picker-title {
   padding: 16px 16px 8px;
@@ -770,7 +762,7 @@ export default {
   border-top: 1px solid var(--hairline);
 }
 .part-picked {
-  background: rgba(94, 106, 210, 0.06);
+  background: rgba(94, 106, 210, 0.14);
 }
 .part-picker-footer {
   display: flex;
@@ -796,7 +788,7 @@ export default {
   gap: 10px;
   margin: 12px 4px 0;
   padding: 10px 12px;
-  background: rgba(94, 106, 210, 0.05);
+  background: rgba(94, 106, 210, 0.1);
   border-radius: 8px;
 }
 .part-line-info {
@@ -843,8 +835,8 @@ export default {
   gap: 6px;
   padding: 12px;
   border-radius: 8px;
-  background: #eef0ff;
-  color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
   font-size: 14px;
   font-weight: 500;
 }
@@ -878,6 +870,6 @@ export default {
   font-weight: 500;
 }
 ::v-deep .lavender-btn:active {
-  background: #828fff;
+  background: var(--primary-hover);
 }
 </style>

@@ -8,17 +8,122 @@
     />
 
     <div class="section">
-      <div class="section-title">工单信息</div>
-      <van-cell-group inset class="light-group">
-        <van-cell title="工单号" :value="order.orderNo" />
-        <van-cell title="设备名称" :value="order.deviceName" />
-        <van-cell title="设备位置" :value="order.deviceLocation" />
-        <van-cell title="故障类型" :value="faultText(order.faultType)" />
-        <van-cell title="故障描述" :label="order.description" />
-        <van-cell title="状态">
-          <van-tag :type="statusType(order.status)">{{ order.statusText }}</van-tag>
-        </van-cell>
-      </van-cell-group>
+      <div class="section-title">基本信息</div>
+      <div class="info-card m-card" :style="{ '--i': 0 }">
+        <div class="info-grid">
+          <div class="info-item info-item-full">
+            <div class="info-label">工单号</div>
+            <div class="info-value mono">{{ order.orderNo || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">租户</div>
+            <div class="info-value tenant-name">{{ order.tenantName || '—' }}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">工单状态</div>
+            <div class="info-value">
+              <van-tag :type="statusType(order.status)">{{ order.statusText || '—' }}</van-tag>
+            </div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">工单来源</div>
+            <div class="info-value">{{ order.sourceText || sourceText(order.sourceType) || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">创建时间</div>
+            <div class="info-value">{{ order.createTime || '—' }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">设备信息</div>
+      <div class="info-card m-card" :style="{ '--i': 1 }">
+        <div class="device-head">
+          <span class="icon-bubble bubble-sky sm"><van-icon name="desktop-o" size="16" /></span>
+          <div class="device-head-name">{{ order.deviceName || '未指定设备' }}</div>
+          <van-tag v-if="deviceOnlineText" :type="deviceOnlineType">{{ deviceOnlineText }}</van-tag>
+        </div>
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-label">设备类型</div>
+            <div class="info-value">{{ order.deviceTypeText || deviceTypeText(order.deviceType) || '—' }}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">设备编码</div>
+            <div class="info-value mono">{{ order.deviceCode || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">IP 地址</div>
+            <div class="info-value ip-row">
+              <span class="mono ip-text">{{ order.deviceIp || '—' }}</span>
+              <span v-if="order.deviceIp" class="copy-btn" @click="copyIp">复制</span>
+            </div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">部署位置</div>
+            <div class="info-value">{{ order.deviceLocation || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full" v-if="brandModelText">
+            <div class="info-label">品牌型号</div>
+            <div class="info-value">{{ brandModelText }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">故障信息</div>
+      <div class="info-card m-card" :style="{ '--i': 2 }">
+        <div class="info-grid">
+          <div class="info-item">
+            <div class="info-label">故障类型</div>
+            <div class="info-value">{{ order.faultTypeText || faultText(order.faultType) || '—' }}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">故障级别</div>
+            <div class="info-value">
+              <van-tag v-if="order.severity" :type="severityType(order.severity)">
+                {{ order.severityText || severityText(order.severity) }}
+              </van-tag>
+              <span v-else>—</span>
+            </div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">故障描述</div>
+            <div class="info-value desc-text">{{ order.description || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">备注</div>
+            <div class="info-value desc-text">{{ order.remark || '—' }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">处理信息</div>
+      <div class="info-card m-card" :style="{ '--i': 3 }">
+        <div class="info-grid">
+          <div class="info-item info-item-full">
+            <div class="info-label">维修人员</div>
+            <div class="info-value">{{ order.repairerName || '—' }}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">派单时间</div>
+            <div class="info-value time-text">{{ order.dispatchTime || '—' }}</div>
+          </div>
+          <div class="info-item">
+            <div class="info-label">开始维修</div>
+            <div class="info-value time-text">{{ order.repairStartTime || '—' }}</div>
+          </div>
+          <div class="info-item info-item-full">
+            <div class="info-label">完成时间</div>
+            <div class="info-value time-text">{{ order.repairEndTime || '—' }}</div>
+          </div>
+        </div>
+      </div>
     </div>
 
     <div class="section">
@@ -255,6 +360,23 @@ export default {
       if (this.aiResult.noHit) return 'badge-muted'
       if (!this.aiResult.aiUsed) return 'badge-fallback'
       return 'badge-ai'
+    },
+    brandModelText() {
+      return [this.order.brand, this.order.model].filter(Boolean).join(' ')
+    },
+    deviceOnlineText() {
+      if (this.order.deviceStatus === 1) {
+        return this.order.deviceLineStatus === 1 ? '外线异常' : '在线'
+      }
+      if (this.order.deviceStatus === 0) return '离线'
+      return ''
+    },
+    deviceOnlineType() {
+      if (this.order.deviceStatus === 1) {
+        return this.order.deviceLineStatus === 1 ? 'warning' : 'success'
+      }
+      if (this.order.deviceStatus === 0) return 'danger'
+      return 'default'
     },
     // 只读态：本次会话已提交待验收、工单已完成、或后端标注“待验收”。验收驳回仍允许重新提交。
     readonly() {
@@ -523,12 +645,54 @@ export default {
       this.showPhotoPreview = true
     },
     statusType(status) {
-      const map = { 1: 'warning', 2: 'primary', 3: 'success', 5: 'default' }
+      const map = { 0: 'warning', 1: 'warning', 2: 'primary', 3: 'success', 4: 'default', 5: 'default' }
       return map[status] || 'default'
     },
+    severityType(level) {
+      const map = { critical: 'danger', warning: 'warning', info: 'default' }
+      return map[level] || 'default'
+    },
+    severityText(level) {
+      const map = { critical: '高危', warning: '一般', info: '信息' }
+      return map[level] || level || ''
+    },
+    sourceText(type) {
+      const map = { event: '告警事件', manual: '手动建单', inspection: '点检异常' }
+      return map[type] || type || ''
+    },
+    deviceTypeText(type) {
+      const map = { network: '网络设备', camera: '摄像头', nvr: 'NVR 录像机', door_controller: '门禁控制器' }
+      return map[type] || type || ''
+    },
     faultText(type) {
-      const map = { offline: '设备离线', line_abnormal: '链路异常', manual: '手动建单' }
-      return map[type] || type
+      const map = { offline: '设备离线', line_abnormal: '链路异常', manual: '手动建单', inspection: '点检异常' }
+      return map[type] || type || ''
+    },
+    copyIp() {
+      const ip = this.order.deviceIp
+      if (!ip) return
+      const done = () => Toast('已复制 IP 地址')
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(ip).then(done).catch(() => this.fallbackCopy(ip, done))
+      } else {
+        this.fallbackCopy(ip, done)
+      }
+    },
+    fallbackCopy(text, done) {
+      const el = document.createElement('textarea')
+      el.value = text
+      el.setAttribute('readonly', '')
+      el.style.position = 'fixed'
+      el.style.opacity = '0'
+      document.body.appendChild(el)
+      el.select()
+      try {
+        document.execCommand('copy')
+        done()
+      } catch (e) {
+        Toast('复制失败，请手动选择 IP')
+      }
+      document.body.removeChild(el)
     }
   }
 }
@@ -581,6 +745,93 @@ export default {
   height: 6px;
   border-radius: 50%;
   background: var(--primary);
+}
+
+/* 信息卡片（基本信息 / 设备 / 故障 / 处理） */
+.info-card {
+  margin: 0 16px;
+  padding: 14px 16px;
+}
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+.info-item {
+  min-width: 0;
+}
+.info-item-full {
+  grid-column: 1 / -1;
+}
+.info-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-subtle);
+}
+.info-value {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ink);
+  word-break: break-word;
+}
+.mono {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  letter-spacing: 0.1px;
+}
+.tenant-name {
+  font-weight: 600;
+}
+.device-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px dashed var(--hairline);
+}
+.device-head-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.ip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ip-text {
+  font-size: 15px;
+  color: var(--ink);
+}
+.copy-btn {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--primary-soft-2);
+  background: var(--primary-soft);
+  color: var(--primary-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.copy-btn:active {
+  opacity: 0.7;
+}
+.desc-text {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.time-text {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Light cells */

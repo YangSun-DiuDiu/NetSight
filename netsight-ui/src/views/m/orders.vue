@@ -35,12 +35,20 @@
           <div class="card-meta">
             <div class="meta-grid">
               <div class="meta-item">
+                <div class="meta-label">租户</div>
+                <div class="meta-value">{{ item.tenantName || '—' }}</div>
+              </div>
+              <div class="meta-item">
+                <div class="meta-label">设备 IP</div>
+                <div class="meta-value mono">{{ item.deviceIp || '—' }}</div>
+              </div>
+              <div class="meta-item">
                 <div class="meta-label">设备位置</div>
                 <div class="meta-value">{{ item.deviceLocation || '位置未知' }}</div>
               </div>
               <div class="meta-item">
                 <div class="meta-label">故障类型</div>
-                <div class="meta-value">{{ faultText(item.faultType) }}</div>
+                <div class="meta-value">{{ item.faultTypeText || faultText(item.faultType) }}</div>
               </div>
             </div>
             <div class="meta-foot">
@@ -155,7 +163,7 @@ export default {
       return map[status] || 'pill-default'
     },
     faultText(type) {
-      const map = { offline: '设备离线', line_abnormal: '链路异常', manual: '手动建单' }
+      const map = { offline: '设备离线', line_abnormal: '链路异常', manual: '手动建单', inspection: '点检异常' }
       return map[type] || type
     }
   }
@@ -288,6 +296,11 @@ export default {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.meta-value.mono {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--ink);
+  font-weight: 500;
 }
 .meta-foot {
   display: flex;

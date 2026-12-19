@@ -648,33 +648,37 @@ public class InspectionService {
         order.setSourceBizId(task.getId());
         order.setSeverity("warning");
         order.setStatus(0);
-        String deviceName;
-        if (device != null) {
-            order.setDeviceCode(device.getDeviceCode());
-            deviceName = device.getDeviceName();
-            order.setDeviceName(deviceName);
-            order.setDeviceIp(device.getDeviceIp());
-            order.setDeviceType(device.getDeviceType());
-            order.setDeviceLocation(device.getLocation());
-        } else {
-            Device d = deviceId == null ? null : deviceMapper.selectById(deviceId);
-            if (d != null) {
-                order.setDeviceCode(d.getDeviceCode());
-                deviceName = d.getDeviceName();
-                order.setDeviceName(deviceName);
-                order.setDeviceIp(d.getIpAddress());
-                order.setDeviceType(d.getDeviceType());
-                order.setDeviceLocation(d.getLocation());
-            } else {
-                deviceName = task.getTargetName();
-                order.setDeviceName(deviceName);
-            }
-        }
+        // 设备字段逐项兜底：任务设备快照优先，单字段缺失时用设备表当前值补齐，避免异常工单缺 IP/编码/位置
+        Device d = deviceId == null ? null : deviceMapper.selectById(deviceId);
+        String deviceName = firstText(device == null ? null : device.getDeviceName(),
+                d == null ? null : d.getDeviceName(), task.getTargetName());
+        order.setDeviceCode(firstText(device == null ? null : device.getDeviceCode(),
+                d == null ? null : d.getDeviceCode()));
+        order.setDeviceName(deviceName);
+        order.setDeviceIp(firstText(device == null ? null : device.getDeviceIp(),
+                d == null ? null : d.getIpAddress()));
+        order.setDeviceType(firstText(device == null ? null : device.getDeviceType(),
+                d == null ? null : d.getDeviceType()));
+        order.setDeviceLocation(firstText(device == null ? null : device.getLocation(),
+                d == null ? null : d.getLocation()));
         String itemsDesc = String.join("、", abnormalItemNames == null ? List.of() : abnormalItemNames);
         order.setDescription("点检异常报修：设备【" + (StringUtils.hasText(deviceName) ? deviceName : "-")
                 + "】异常项【" + itemsDesc + "】（任务" + task.getTaskNo() + "）");
         // 显式传任务所属租户：保证工单与点检任务同租户闭环
         return workOrderService.addOrder(order, task.getTenantId());
+    }
+
+    /** 取第一个非空文本，全部为空返回 null */
+    private String firstText(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String v : values) {
+            if (StringUtils.hasText(v)) {
+                return v;
+            }
+        }
+        return null;
     }
 
     /** 从照片字段（List）收集非空照片 URL 到目标列表；兼容空值/非列表 */

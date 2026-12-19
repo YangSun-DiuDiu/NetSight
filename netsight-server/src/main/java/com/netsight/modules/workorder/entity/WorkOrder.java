@@ -97,4 +97,40 @@ public class WorkOrder extends BaseEntity {
     /** 非表字段：状态中文（前端展示） */
     @TableField(exist = false)
     private String statusText;
+
+    /** 非表字段：所属租户名称（H5 详情/列表回显） */
+    @TableField(exist = false)
+    private String tenantName;
+
+    /** 非表字段：来源中文 */
+    @TableField(exist = false)
+    private String sourceText;
+
+    /** 非表字段：故障类型中文 */
+    @TableField(exist = false)
+    private String faultTypeText;
+
+    /** 非表字段：故障级别中文 */
+    @TableField(exist = false)
+    private String severityText;
+
+    /** 非表字段：设备类型中文 */
+    @TableField(exist = false)
+    private String deviceTypeText;
+
+    /** 非表字段：设备品牌（设备表实时补全） */
+    @TableField(exist = false)
+    private String brand;
+
+    /** 非表字段：设备型号（设备表实时补全） */
+    @TableField(exist = false)
+    private String model;
+
+    /** 非表字段：设备运行状态 1在线/0离线（设备表实时补全） */
+    @TableField(exist = false)
+    private Integer deviceStatus;
+
+    /** 非表字段：设备外线状态 0正常/1异常（设备表实时补全） */
+    @TableField(exist = false)
+    private Integer deviceLineStatus;
 }

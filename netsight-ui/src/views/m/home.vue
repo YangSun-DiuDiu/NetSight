@@ -55,8 +55,22 @@
           </div>
         </div>
 
+        <div v-if="canDispatch" class="dispatch-card m-card is-tappable" :style="{ '--i': 2 }" @click="goDispatch">
+          <div class="card-head-left">
+            <span class="icon-bubble bubble-rose"><van-icon name="flag-o" size="18" /></span>
+            <div class="approval-main">
+              <div class="card-label">工单派单</div>
+              <div class="approval-sub">待派单工单 · 一键派给维修人员</div>
+            </div>
+          </div>
+          <div class="approval-right">
+            <span class="approval-num">{{ fmt(dispatchPending) }}</span>
+            <span class="card-arrow">›</span>
+          </div>
+        </div>
+
         <div class="order-row">
-          <div class="order-card m-card is-tappable" :style="{ '--i': 2 }" @click="goOrders('1')">
+          <div class="order-card m-card is-tappable" :style="{ '--i': 3 }" @click="goOrders('1')">
             <div class="order-top">
               <span class="card-label">待接单</span>
               <span class="icon-bubble bubble-amber sm"><van-icon name="orders-o" size="15" /></span>
@@ -64,7 +78,7 @@
             <div class="order-num">{{ fmt(counts.orderPending) }}</div>
             <div class="order-sub">待接单维修工单</div>
           </div>
-          <div class="order-card m-card is-tappable" :style="{ '--i': 3 }" @click="goOrders('2')">
+          <div class="order-card m-card is-tappable" :style="{ '--i': 4 }" @click="goOrders('2')">
             <div class="order-top">
               <span class="card-label">维修中</span>
               <span class="icon-bubble bubble-sky sm"><van-icon name="setting-o" size="15" /></span>
@@ -111,6 +125,8 @@ export default {
   data() {
     return {
       refreshing: false,
+      canDispatch: false,
+      dispatchPending: 0,
       counts: {
         inspectTodo: null,
         inspectOverdue: null,
@@ -155,18 +171,30 @@ export default {
       }).catch(() => {
         this.$set(this.counts, 'approvalTodo', null)
       })
+      const dispatchSummary = request.get('/m/dispatch/summary').then(res => {
+        const data = res.data || {}
+        this.canDispatch = !!data.canDispatch
+        this.dispatchPending = data.pendingCount == null ? 0 : data.pendingCount
+      }).catch(() => {
+        this.canDispatch = false
+        this.dispatchPending = 0
+      })
       Promise.all([
         pageCount('inspectTodo', '/inspection/task/list', { my: true, status: 0, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }),
         pageCount('inspectOverdue', '/inspection/task/list', { my: true, status: 3, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }),
         pageCount('orderPending', '/m/order/my-list', { status: 1, pageNum: 1, pageSize: 1 }),
         pageCount('orderDoing', '/m/order/my-list', { status: 2, pageNum: 1, pageSize: 1 }),
-        approvalCount
+        approvalCount,
+        dispatchSummary
       ]).finally(() => {
         this.refreshing = false
       })
     },
     goApprovals() {
       this.$router.push('/m/approvals')
+    },
+    goDispatch() {
+      this.$router.push('/m/dispatch')
     },
     goInspections(tab) {
       this.$router.push({ path: '/m/inspections', query: { tab } })
@@ -375,6 +403,15 @@ export default {
   font-weight: 650;
   color: var(--primary);
   letter-spacing: -0.5px;
+}
+
+.dispatch-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
 }
 
 .order-row {

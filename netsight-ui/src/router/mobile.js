@@ -37,6 +37,20 @@ const mobileRoutes = [
     meta: { title: '工单详情', requireAuth: true }
   },
   {
+    path: '/m/dispatch',
+    name: 'MDispatchList',
+    component: () => import('@/views/m/dispatch-list'),
+    hidden: true,
+    meta: { title: '工单派单', requireAuth: true }
+  },
+  {
+    path: '/m/dispatch/:id',
+    name: 'MDispatchDetail',
+    component: () => import('@/views/m/dispatch-detail'),
+    hidden: true,
+    meta: { title: '工单派单', requireAuth: true }
+  },
+  {
     path: '/m/out-requests',
     name: 'MOutRequests',
     component: () => import('@/views/m/out-requests'),

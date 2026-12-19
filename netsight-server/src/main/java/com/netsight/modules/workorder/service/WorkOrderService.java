@@ -25,6 +25,7 @@ import com.netsight.modules.workflow.service.WorkflowService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -61,7 +62,20 @@ public class WorkOrderService {
     private static final long ORDER_SEQ_TTL_HOURS = 48L;
 
     /** 编号冲突最大重试次数（Redis 序列正常时不触发，仅降级随机/极端并发兜底） */
-    private static final int ORDER_NO_MAX_RETRY = 5;
+    private static final int ORDER_NO_MAX_RETRY = 10;
+
+    /**
+     * 原子发号脚本：先保证 Redis 序号不低于当天数据库已用最大号（避免 Redis key 丢失/重置后从 0001 重新撞号），
+     * 再执行 INCR；首次创建或 key 无过期时间时补 48h TTL。KEYS[1]=序列 key，ARGV[1]=已用最大号，ARGV[2]=TTL 秒。
+     */
+    private static final DefaultRedisScript<Long> NEXT_ORDER_SEQ_SCRIPT = new DefaultRedisScript<>(
+            "local cur = tonumber(redis.call('get', KEYS[1]) or '0') "
+                    + "local floor = tonumber(ARGV[1]) "
+                    + "if cur < floor then redis.call('set', KEYS[1], floor) end "
+                    + "local seq = redis.call('incr', KEYS[1]) "
+                    + "if redis.call('ttl', KEYS[1]) < 0 then redis.call('expire', KEYS[1], ARGV[2]) end "
+                    + "return seq",
+            Long.class);
 
     
     private final WorkOrderMapper orderMapper;
@@ -589,7 +603,7 @@ public class WorkOrderService {
      * <p>格式：{@code {租户ID}-WO{yyMMdd}{4位日内序列}}，例：租户 34 在 2026-12-13 第 1 单 → {@code 34-WO2612130001}。
      * <ul>
      *   <li>租户段取 sys_tenant 主键 tenant_id 并置于最前，跨租户编号天然不重复，与唯一索引 uk_order_no(tenant_id, order_no) 对齐；</li>
-     *   <li>日期段 yyMMdd 去掉世纪与时分秒（工单另有 create_time），序列为租户内当日递增，Redis INCR 原子发号、多实例安全；</li>
+     *   <li>Redis INCR 原子发号、多实例安全；发号前以数据库当天已用最大号为下限校准 Redis，避免 Redis key 丢失/重置后撞号；</li>
      *   <li>Redis 不可用时降级为 4 位随机后缀，并在 insert 前按 (tenant_id, order_no) 查库去重，最多重试 {@value #ORDER_NO_MAX_RETRY} 次；</li>
      *   <li>历史 20 位编号（WO+yyyyMMddHHmmss+4位随机）不迁移，新老格式共存；前端、短信模板变量、审批 bizId、备件关联均按字符串透传，不解析格式。</li>
      * </ul>
@@ -597,8 +611,9 @@ public class WorkOrderService {
     private String generateOrderNo(Long tenantId) {
         String tenantPart = tenantId == null ? "0" : tenantId.toString();
         String day = LocalDateTime.now().format(ORDER_DAY_FMT);
+        long dbMax = maxOrderSeqFromDb(tenantId, day);
         for (int attempt = 1; attempt <= ORDER_NO_MAX_RETRY; attempt++) {
-            long seq = nextOrderSeq(tenantId, day);
+            long seq = nextOrderSeq(tenantId, day, dbMax);
             String orderNo = tenantPart + "-WO" + day + String.format("%04d", seq);
             Long exists = orderMapper.selectCount(new LambdaQueryWrapper<WorkOrder>()
                     .eq(WorkOrder::getTenantId, tenantId)
@@ -607,27 +622,67 @@ public class WorkOrderService {
                 return orderNo;
             }
             log.warn("工单编号[{}]已存在，第 {} 次重新发号（tenantId={}）", orderNo, attempt, tenantId);
+            // 极端并发或库中已有更多号时，以最新数据库最大号为下限再校准
+            dbMax = Math.max(dbMax, maxOrderSeqFromDb(tenantId, day));
+            long currentSeq = parseOrderSeq(orderNo, tenantPart + "-WO" + day);
+            if (currentSeq > dbMax) {
+                dbMax = currentSeq;
+            }
         }
         throw new ServiceException(500, "工单编号生成冲突，请稍后重试");
     }
 
     /**
-     * 取租户当日下一个序号：优先 Redis INCR（key 首次创建时设置过期），Redis 异常时降级为 4 位随机数。
+     * 取租户当日下一个序号：优先执行 Lua 脚本（按数据库最大号校准下限 + INCR，key 无 TTL 时补 48h）；
+     * Redis 异常时降级为 4 位随机数。
      */
-    private long nextOrderSeq(Long tenantId, String day) {
+    private long nextOrderSeq(Long tenantId, String day, long floor) {
         String key = ORDER_SEQ_PREFIX + tenantId + ":" + day;
         try {
-            Long seq = redisTemplate.opsForValue().increment(key);
+            Long seq = redisTemplate.execute(NEXT_ORDER_SEQ_SCRIPT, List.of(key),
+                    String.valueOf(floor), String.valueOf(Duration.ofHours(ORDER_SEQ_TTL_HOURS).getSeconds()));
             if (seq != null && seq > 0L) {
-                if (seq == 1L) {
-                    redisTemplate.expire(key, Duration.ofHours(ORDER_SEQ_TTL_HOURS));
-                }
                 return seq;
             }
         } catch (Exception e) {
-            log.warn("工单编号序列 Redis 自增失败，降级随机后缀 key={}: {}", key, e.getMessage());
+            log.warn("工单编号序列 Redis 发号失败，降级随机后缀 key={}: {}", key, e.getMessage());
         }
         return ThreadLocalRandom.current().nextInt(1000, 10000);
+    }
+
+    /**
+     * 查询租户当天已有工单编号的最大 4 位日内序号（无记录或异常时返回 0），用于校准 Redis 序列下限。
+     */
+    private long maxOrderSeqFromDb(Long tenantId, String day) {
+        String prefix = (tenantId == null ? "0" : tenantId) + "-WO" + day;
+        try {
+            List<WorkOrder> latest = orderMapper.selectList(new LambdaQueryWrapper<WorkOrder>()
+                    .eq(WorkOrder::getTenantId, tenantId)
+                    .likeRight(WorkOrder::getOrderNo, prefix)
+                    .orderByDesc(WorkOrder::getOrderNo)
+                    .last("LIMIT 1"));
+            if (latest != null && !latest.isEmpty()) {
+                return parseOrderSeq(latest.get(0).getOrderNo(), prefix);
+            }
+        } catch (Exception e) {
+            log.warn("查询工单当日最大编号失败（tenantId={}，day={}）: {}", tenantId, day, e.getMessage());
+        }
+        return 0L;
+    }
+
+    private long parseOrderSeq(String orderNo, String prefix) {
+        if (orderNo == null || !orderNo.startsWith(prefix)) {
+            return 0L;
+        }
+        String suffix = orderNo.substring(prefix.length());
+        if (suffix.isEmpty() || suffix.length() > 9 || !suffix.chars().allMatch(Character::isDigit)) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(suffix);
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     /** 当前登录用户名（未登录返回系统） */

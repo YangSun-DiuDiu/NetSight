@@ -26,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -316,6 +318,25 @@ class WorkOrderServiceTest {
 
         verify(orderMapper).updateById(any(WorkOrder.class));
         verify(notifier).notifyRepairer(any(WorkOrder.class), any(Repairer.class));
+    }
+
+    @Test
+    void orderNoSequenceUsesDbMaxAsFloorAfterRedisReset() {
+        String day = java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyMMdd"));
+        WorkOrder existing = new WorkOrder();
+        existing.setOrderNo("34-WO" + day + "0021");
+        when(orderMapper.selectList(any())).thenReturn(List.of(existing));
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), any(), any())).thenReturn(22L);
+        when(orderMapper.selectCount(any())).thenReturn(0L);
+
+        WorkOrder order = new WorkOrder();
+        order.setDeviceName("测试设备");
+        service.addOrder(order, 34L);
+
+        ArgumentCaptor<WorkOrder> captor = ArgumentCaptor.forClass(WorkOrder.class);
+        verify(orderMapper).insert(captor.capture());
+        assertEquals("34-WO" + day + "0022", captor.getValue().getOrderNo());
     }
 
     private EventRecord offlineEvent() {

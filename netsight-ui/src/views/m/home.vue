@@ -26,6 +26,17 @@
           </div>
         </div>
 
+        <div class="approval-card" @click="goApprovals">
+          <div class="approval-main">
+            <div class="card-label">待我审批</div>
+            <div class="approval-sub">点检确认 · 备件出入库 · 工单验收</div>
+          </div>
+          <div class="approval-right">
+            <span class="approval-num">{{ fmt(counts.approvalTodo) }}</span>
+            <span class="card-arrow">›</span>
+          </div>
+        </div>
+
         <div class="order-row">
           <div class="order-card" @click="goOrders('1')">
             <div class="card-label">待接单</div>
@@ -53,6 +64,10 @@
             <van-icon name="logistics" size="22" />
             <span>领料申请</span>
           </div>
+          <div class="quick-item" @click="goApprovals">
+            <van-icon name="passed" size="22" />
+            <span>审批</span>
+          </div>
         </div>
       </div>
     </van-pull-refresh>
@@ -73,7 +88,8 @@ export default {
         inspectTodo: null,
         inspectOverdue: null,
         orderPending: null,
-        orderDoing: null
+        orderDoing: null,
+        approvalTodo: null
       }
     }
   },
@@ -100,26 +116,30 @@ export default {
       return v == null ? '-' : v
     },
     loadCounts() {
-      const tasks = [
-        ['inspectTodo', '/inspection/task/list', { my: true, status: 0, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }],
-        ['inspectOverdue', '/inspection/task/list', { my: true, status: 3, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }],
-        ['orderPending', '/m/order/my-list', { status: 1, pageNum: 1, pageSize: 1 }],
-        ['orderDoing', '/m/order/my-list', { status: 2, pageNum: 1, pageSize: 1 }]
-      ]
-      let pending = tasks.length
-      tasks.forEach(([key, url, params]) => {
-        request.get(url, { params }).then(res => {
-          const total = res.data && res.data.total
-          this.$set(this.counts, key, total == null ? 0 : total)
-        }).catch(() => {
-          this.$set(this.counts, key, null)
-        }).finally(() => {
-          pending--
-          if (pending === 0) {
-            this.refreshing = false
-          }
-        })
+      const pageCount = (key, url, params) => request.get(url, { params }).then(res => {
+        const total = res.data && res.data.total
+        this.$set(this.counts, key, total == null ? 0 : total)
+      }).catch(() => {
+        this.$set(this.counts, key, null)
       })
+      const approvalCount = request.get('/workflow/mine/todo').then(res => {
+        const rows = Array.isArray(res.data) ? res.data : []
+        this.$set(this.counts, 'approvalTodo', rows.length)
+      }).catch(() => {
+        this.$set(this.counts, 'approvalTodo', null)
+      })
+      Promise.all([
+        pageCount('inspectTodo', '/inspection/task/list', { my: true, status: 0, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }),
+        pageCount('inspectOverdue', '/inspection/task/list', { my: true, status: 3, pageNum: 1, pageSize: 1, sort: 'planDateAsc' }),
+        pageCount('orderPending', '/m/order/my-list', { status: 1, pageNum: 1, pageSize: 1 }),
+        pageCount('orderDoing', '/m/order/my-list', { status: 2, pageNum: 1, pageSize: 1 }),
+        approvalCount
+      ]).finally(() => {
+        this.refreshing = false
+      })
+    },
+    goApprovals() {
+      this.$router.push('/m/approvals')
     },
     goInspections(tab) {
       this.$router.push({ path: '/m/inspections', query: { tab } })
@@ -242,6 +262,39 @@ export default {
 }
 .overdue-arrow {
   color: #f0a3a3;
+}
+
+.approval-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: 15px 16px;
+  margin-bottom: 12px;
+  transition: background 0.15s ease;
+}
+.approval-card:active {
+  background: #f5f6f7;
+}
+.approval-sub {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--ink-subtle);
+}
+.approval-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.approval-num {
+  font-size: 28px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: -0.5px;
 }
 
 .order-row {

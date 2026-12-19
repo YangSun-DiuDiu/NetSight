@@ -44,6 +44,20 @@ const mobileRoutes = [
     meta: { title: '我的领料申请', requireAuth: true }
   },
   {
+    path: '/m/approvals',
+    name: 'MApprovals',
+    component: () => import('@/views/m/approvals'),
+    hidden: true,
+    meta: { title: '审批中心', requireAuth: true }
+  },
+  {
+    path: '/m/approval/:billId',
+    name: 'MApprovalDetail',
+    component: () => import('@/views/m/approval-detail'),
+    hidden: true,
+    meta: { title: '审批详情', requireAuth: true }
+  },
+  {
     path: '/m/inspections',
     name: 'MInspections',
     component: () => import('@/views/m/inspections'),

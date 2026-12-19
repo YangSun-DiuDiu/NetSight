@@ -252,6 +252,19 @@
         <el-form-item label="故障设备">
           <el-input :value="(currentOrder && currentOrder.deviceName) + ' (' + (currentOrder && currentOrder.deviceIp) + ')'" disabled />
         </el-form-item>
+        <el-form-item label="故障描述" prop="description">
+          <el-input
+            v-model="dispatchForm.description"
+            type="textarea"
+            :rows="3"
+            maxlength="500"
+            placeholder="请填写故障现象与现场情况，如：设备离线，现场位于门诊楼3楼机房，需检查电源"
+          />
+          <div class="desc-hint" :class="dispatchDescHintClass">
+            <span class="desc-hint-text">{{ dispatchDescHintText }}</span>
+            <span class="desc-hint-count">{{ dispatchDescLength }}/20</span>
+          </div>
+        </el-form-item>
         <el-form-item label="维修人员" prop="repairerId">
           <el-select v-model="dispatchForm.repairerId" placeholder="选择维修人员（自动推荐优先）" style="width:100%">
             <el-option v-for="r in repairerOptions" :key="r.id" :value="r.id"
@@ -422,8 +435,20 @@ export default {
       },
       dispatchOpen: false,
       dispatchLoading: false,
-      dispatchForm: { repairerId: undefined, remark: '' },
-      dispatchRules: { repairerId: [{ required: true, message: '请选择维修人员', trigger: 'change' }] },
+      dispatchForm: { repairerId: undefined, description: '', remark: '' },
+      dispatchRules: {
+        repairerId: [{ required: true, message: '请选择维修人员', trigger: 'change' }],
+        description: [
+          {
+            validator: (rule, value, callback) => {
+              if (!value || !String(value).trim()) callback(new Error('请填写故障描述'))
+              else if (String(value).trim().length > 500) callback(new Error('故障描述不能超过500字'))
+              else callback()
+            },
+            trigger: 'blur'
+          }
+        ]
+      },
       repairerOptions: [],
       completeOpen: false,
       completeForm: { repairResult: '' },
@@ -467,6 +492,23 @@ export default {
         return '已超过渠道单变量上限 35 字，派单短信仅发送前 35 字，建议精简'
       }
       if (this.descLength > 20) {
+        return '已超过建议长度，短信将按多段计费；渠道上限 35 字，建议控制在 20 字以内'
+      }
+      return '派单短信建议 20 字以内，超出将按多段计费（渠道单变量上限 35 字）'
+    },
+    dispatchDescLength() {
+      return (this.dispatchForm.description || '').trim().length
+    },
+    dispatchDescHintClass() {
+      if (this.dispatchDescLength > 35) return 'is-danger'
+      if (this.dispatchDescLength > 20) return 'is-warning'
+      return 'is-normal'
+    },
+    dispatchDescHintText() {
+      if (this.dispatchDescLength > 35) {
+        return '已超过渠道单变量上限 35 字，派单短信仅发送前 35 字，建议精简'
+      }
+      if (this.dispatchDescLength > 20) {
         return '已超过建议长度，短信将按多段计费；渠道上限 35 字，建议控制在 20 字以内'
       }
       return '派单短信建议 20 字以内，超出将按多段计费（渠道单变量上限 35 字）'
@@ -519,7 +561,7 @@ export default {
     reset() { this.form = {} },
     handleDispatch(row) {
       this.currentOrder = row
-      this.dispatchForm = { repairerId: undefined, remark: '' }
+      this.dispatchForm = { repairerId: undefined, description: row.description || '', remark: '' }
       listRepairerOptions(row.id).then(data => { this.repairerOptions = data })
       this.dispatchOpen = true
     },
@@ -527,7 +569,12 @@ export default {
       this.$refs['dispatchForm'].validate(valid => {
         if (!valid) return
         this.dispatchLoading = true
-        dispatchOrder({ id: this.currentOrder.id, repairerId: this.dispatchForm.repairerId, remark: this.dispatchForm.remark }).then(() => {
+        dispatchOrder({
+          id: this.currentOrder.id,
+          repairerId: this.dispatchForm.repairerId,
+          description: (this.dispatchForm.description || '').trim(),
+          remark: this.dispatchForm.remark
+        }).then(() => {
           this.$modal.msgSuccess('已报修派单并通知维修人员')
           this.dispatchOpen = false
           this.dispatchLoading = false

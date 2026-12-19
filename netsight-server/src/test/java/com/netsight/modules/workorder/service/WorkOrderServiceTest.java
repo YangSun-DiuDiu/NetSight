@@ -228,6 +228,72 @@ class WorkOrderServiceTest {
     }
 
     @Test
+    void manualDispatchUpdatesDescriptionForRepairerNotification() {
+        WorkOrder order = new WorkOrder();
+        order.setId(79L);
+        order.setTenantId(34L);
+        order.setOrderNo("WO-79");
+        order.setStatus(0);
+        order.setDescription("告警原始描述");
+        when(orderMapper.selectById(79L)).thenReturn(order);
+
+        Repairer repairer = repairer(2, 22L);
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        when(repairerMapper.selectById(26L)).thenReturn(repairer);
+        when(sysUserMapper.selectById(22L)).thenReturn(user(1));
+
+        service.dispatch(79L, 26L, "尽快处理", "  现场确认设备离线，需检查电源  ");
+
+        assertEquals("现场确认设备离线，需检查电源", order.getDescription());
+        verify(notifier).notifyRepairer(order, repairer);
+    }
+
+    @Test
+    void manualDispatchBlankDescriptionKeepsOriginal() {
+        WorkOrder order = new WorkOrder();
+        order.setId(80L);
+        order.setTenantId(34L);
+        order.setOrderNo("WO-80");
+        order.setStatus(0);
+        order.setDescription("告警原始描述");
+        when(orderMapper.selectById(80L)).thenReturn(order);
+
+        Repairer repairer = repairer(2, 22L);
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        when(repairerMapper.selectById(26L)).thenReturn(repairer);
+        when(sysUserMapper.selectById(22L)).thenReturn(user(1));
+
+        service.dispatch(80L, 26L, null, "   ");
+
+        assertEquals("告警原始描述", order.getDescription());
+    }
+
+    @Test
+    void manualDispatchRejectsTooLongDescription() {
+        WorkOrder order = new WorkOrder();
+        order.setId(81L);
+        order.setTenantId(34L);
+        order.setOrderNo("WO-81");
+        order.setStatus(0);
+        when(orderMapper.selectById(81L)).thenReturn(order);
+
+        Repairer repairer = repairer(2, 22L);
+        repairer.setId(26L);
+        repairer.setTenantId(34L);
+        repairer.setName("陈国锋");
+        when(repairerMapper.selectById(26L)).thenReturn(repairer);
+        when(sysUserMapper.selectById(22L)).thenReturn(user(1));
+
+        String tooLong = "故".repeat(501);
+        assertThrows(ServiceException.class, () -> service.dispatch(81L, 26L, null, tooLong));
+        verify(orderMapper, never()).updateById(any(WorkOrder.class));
+    }
+
+    @Test
     void manualDispatchStillSucceedsWhenNotifyThrows() {
         // M-3：notifyTask 内 catch 只记日志——通知抛异常不得让派单失败
         WorkOrder order = new WorkOrder();

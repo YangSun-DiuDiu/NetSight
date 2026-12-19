@@ -320,10 +320,19 @@ public class WorkOrderService {
     // ==================== 报修派单闭环 ====================
 
     /**
-     * 报修派单：选择维修人员 → 更新工单 → 自动通知（通知由 WorkOrderNotifier 在事务提交后发送）
+     * 报修派单（兼容旧调用，不修改故障描述）
      */
     @Transactional(rollbackFor = Exception.class)
     public void dispatch(Long id, Long repairerId, String remark) {
+        dispatch(id, repairerId, remark, null);
+    }
+
+    /**
+     * 报修派单：选择维修人员 → 可同时修订故障描述 → 更新工单 → 自动通知（通知由 WorkOrderNotifier 在事务提交后发送）
+     * description 为空（未传或纯空白）时保留原故障描述，兼容旧客户端。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void dispatch(Long id, Long repairerId, String remark, String description) {
         WorkOrder order = checkTenantOrder(id);
         if (order.getStatus() != 0) {
             throw new ServiceException(500, "仅待处理状态可报修派单");
@@ -344,9 +353,22 @@ public class WorkOrderService {
         order.setRepairerName(repairer.getName());
         order.setDispatchTime(LocalDateTime.now());
         order.setRemark(StringUtils.hasText(remark) ? remark : order.getRemark());
+        boolean descriptionUpdated = false;
+        if (StringUtils.hasText(description)) {
+            String normalizedDescription = description.trim();
+            if (normalizedDescription.length() > 500) {
+                throw new ServiceException(500, "故障描述不能超过500字");
+            }
+            if (!normalizedDescription.equals(order.getDescription())) {
+                order.setDescription(normalizedDescription);
+                descriptionUpdated = true;
+            }
+        }
         orderMapper.updateById(order);
         addRecord(SecurityUtils.getTenantId(), order.getId(), "dispatch", currentUsername(),
-                "报修派单 → " + repairer.getName() + (StringUtils.hasText(remark) ? "，说明：" + remark : ""));
+                "报修派单 → " + repairer.getName()
+                        + (StringUtils.hasText(remark) ? "，说明：" + remark : "")
+                        + (descriptionUpdated ? "，已更新故障描述" : ""));
 
         // 2. 自动通知维修人员（经外部消息平台 sceneCode=WORK_ORDER_DISPATCH）
         // 【加固】通知移出数据库事务：事务提交后再发送；无活动事务（纯单测/直调）时直接执行。

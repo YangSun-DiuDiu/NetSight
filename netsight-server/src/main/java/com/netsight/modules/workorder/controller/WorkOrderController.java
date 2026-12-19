@@ -90,8 +90,8 @@ public class WorkOrderController {
     }
 
     /**
-     * 报修派单：选择维修人员，自动通知（短信+公众号）
-     * Body: {"id":1,"repairerId":2,"remark":"请尽快上门"}
+     * 报修派单：选择维修人员，可修改故障描述，自动通知（短信+公众号）
+     * Body: {"id":1,"repairerId":2,"description":"故障描述","remark":"请尽快上门"}
      */
     @PreAuthorize("hasRole('super_admin') or hasAuthority('workorder:order:dispatch')")
     @PostMapping("/dispatch")
@@ -100,7 +100,8 @@ public class WorkOrderController {
         Long id = Long.valueOf(String.valueOf(body.get("id")));
         Long repairerId = Long.valueOf(String.valueOf(body.get("repairerId")));
         String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
-        workOrderService.dispatch(id, repairerId, remark);
+        String description = body.get("description") == null ? null : String.valueOf(body.get("description"));
+        workOrderService.dispatch(id, repairerId, remark, description);
         return R.ok("已报修派单并通知维修人员", null);
     }
 

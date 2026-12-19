@@ -17,7 +17,7 @@
 
       <template v-else-if="detail && bill">
         <!-- 审批单信息 -->
-        <div class="info-card">
+        <div class="info-card m-card" :style="{ '--i': 0 }">
           <div class="card-top">
             <van-tag :type="bizTypeTag(bill.bizType)">{{ bizTypeText(bill.bizType) }}</van-tag>
             <van-tag :type="statusTag(detail.statusTag || detail.statusCode)">
@@ -34,7 +34,7 @@
         </div>
 
         <!-- 点检任务明细 -->
-        <div v-if="bizDetail && bizDetail.task" class="section-card">
+        <div v-if="bizDetail && bizDetail.task" class="section-card m-card" :style="{ '--i': 1 }">
           <div class="section-title">点检任务明细</div>
           <div class="info-row"><span class="label">任务编号</span><span>{{ bizDetail.task.taskNo || '—' }}</span></div>
           <div class="info-row"><span class="label">计划</span><span>{{ bizDetail.task.planName || '—' }}</span></div>
@@ -59,7 +59,7 @@
         </div>
 
         <!-- 备件出/入库明细 -->
-        <div v-if="bizDetail && bizDetail.items" class="section-card">
+        <div v-if="bizDetail && bizDetail.items" class="section-card m-card" :style="{ '--i': 2 }">
           <div class="section-title">备件明细</div>
           <template v-if="bizDetail.request">
             <div class="info-row"><span class="label">申请单号</span><span>{{ bizDetail.request.bizId || '—' }}</span></div>
@@ -78,7 +78,7 @@
         </div>
 
         <!-- 审批轨迹 -->
-        <div v-if="history.length" class="section-card">
+        <div v-if="history.length" class="section-card m-card" :style="{ '--i': 3 }">
           <div class="section-title">审批轨迹</div>
           <div v-for="(h, idx) in history" :key="h.id || idx" class="history-item">
             <div class="history-dot"></div>
@@ -255,20 +255,20 @@ export default {
 .linear-theme {
   min-height: 100vh;
   background: var(--canvas);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 ::v-deep .light-navbar {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
   font-weight: 600;
+  font-size: 16px;
 }
 ::v-deep .light-navbar .van-icon {
-  color: var(--ink) !important;
+  color: var(--primary) !important;
   font-size: 20px !important;
   padding: 6px;
 }
@@ -299,9 +299,6 @@ export default {
 
 .info-card,
 .section-card {
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
   padding: 16px;
   margin-bottom: 12px;
 }
@@ -320,10 +317,20 @@ export default {
   margin-bottom: 12px;
 }
 .section-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font-size: 15px;
   font-weight: 600;
   color: var(--ink);
   margin-bottom: 10px;
+}
+.section-title::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 .sub-title {
   font-size: 13px;
@@ -432,11 +439,12 @@ export default {
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--hairline);
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 -4px 16px rgba(13, 37, 61, 0.08);
 }
 .comment-field {
   padding: 8px 10px;
-  background: var(--surface-2);
+  background: var(--surface-2) !important;
+  border: 1px solid var(--hairline);
   border-radius: 10px;
   margin-bottom: 10px;
 }

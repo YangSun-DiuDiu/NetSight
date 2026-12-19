@@ -12,7 +12,7 @@
       </div>
 
       <div v-else-if="errorMsg" class="state-box">
-        <van-icon name="warning-o" size="40" color="#ff7b8a" />
+        <van-icon name="warning-o" size="40" color="#d6336c" />
         <div class="state-title">{{ errorMsg }}</div>
         <div class="state-sub">请确认扫描的是 netsight业务平台生成的设备二维码</div>
         <van-button block class="lavender-btn" @click="goHome">返回工作台</van-button>
@@ -21,16 +21,22 @@
       <template v-else>
         <!-- 核验结论 -->
         <div class="result-banner" :class="bannerClass">
-          <div class="result-title">{{ bannerTitle }}</div>
-          <div class="result-sub">{{ bannerSub }}</div>
+          <span class="banner-icon"><van-icon :name="bannerIcon" size="20" /></span>
+          <div class="result-text">
+            <div class="result-title">{{ bannerTitle }}</div>
+            <div class="result-sub">{{ bannerSub }}</div>
+          </div>
         </div>
 
         <!-- 现场设备信息 -->
         <div class="section">
           <div class="section-title">现场设备信息</div>
-          <div class="card">
+          <div class="card m-card" :style="{ '--i': 0 }">
             <div class="device-head">
-              <span class="device-name">{{ device.deviceName || '-' }}</span>
+              <div class="device-head-left">
+                <span class="icon-bubble bubble-violet sm"><van-icon name="desktop-o" size="16" /></span>
+                <span class="device-name">{{ device.deviceName || '-' }}</span>
+              </div>
               <span class="status-pill" :class="deviceStatusClass">{{ device.statusText || '-' }}</span>
             </div>
             <div class="kv-row"><span class="kv-label">设备编码</span><span class="kv-value">{{ device.deviceCode || '-' }}</span></div>
@@ -46,15 +52,16 @@
         <!-- 工单设备核验 -->
         <div class="section">
           <div class="section-title">工单设备核验</div>
-          <div v-if="orders.length === 0" class="card empty-card">
+          <div v-if="orders.length === 0" class="card empty-card m-card" :style="{ '--i': 1 }">
             <div class="empty-title">未找到派给您的该设备工单</div>
             <div class="empty-sub">当前没有派给您的该设备待接单/维修中工单，无法在此确认开工。请核对设备或进入「我的工单」查看。</div>
           </div>
 
           <div
-            v-for="o in orders"
+            v-for="(o, idx) in orders"
             :key="o.id"
-            class="card order-card"
+            class="card order-card m-card"
+            :style="{ '--i': Math.min(idx + 1, 8) }"
             :class="'match-' + (o.matchResult || '').toLowerCase()"
           >
             <div class="order-head">
@@ -170,6 +177,15 @@ export default {
       if (this.matchSummary === 'MISMATCH') return '现场设备与工单上报设备不一致，禁止开工'
       if (this.matchSummary === 'UNVERIFIABLE') return '工单上报设备信息不足，请联系管理员'
       return '当前没有派给您的该设备待接单/维修中工单'
+    },
+    bannerIcon() {
+      const map = {
+        MATCH: 'passed',
+        MISMATCH: 'warning-o',
+        UNVERIFIABLE: 'question-o',
+        NO_ORDER: 'info-o'
+      }
+      return map[this.matchSummary] || 'info-o'
     }
   },
   created() {
@@ -234,7 +250,6 @@ export default {
 .linear-theme {
   min-height: 100vh;
   background: var(--canvas);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 /* Navbar */
@@ -242,6 +257,7 @@ export default {
   background: var(--surface);
   color: var(--ink);
   height: 56px;
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
@@ -249,7 +265,7 @@ export default {
   font-size: 16px;
 }
 ::v-deep .light-navbar .van-icon {
-  color: var(--ink) !important;
+  color: var(--primary) !important;
 }
 ::v-deep .light-navbar::after {
   background-color: transparent;
@@ -288,10 +304,27 @@ export default {
 
 /* 结论横幅 */
 .result-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0 16px 12px;
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid transparent;
+}
+.banner-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.72);
+  color: inherit;
+}
+.result-text {
+  min-width: 0;
 }
 .banner-success { background: var(--success-soft); border-color: var(--success-line); color: var(--success); }
 .banner-danger { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
@@ -312,19 +345,26 @@ export default {
   margin-top: 8px;
 }
 .section-title {
-  margin: 12px 16px 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 18px 6px;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--ink-subtle);
   letter-spacing: 0.2px;
 }
+.section-title::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
+}
 
 .card {
   margin: 8px 16px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
+  padding: 14px 16px;
 }
 
 /* 设备信息 */
@@ -332,22 +372,36 @@ export default {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.device-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 .device-name {
   font-size: 16px;
   font-weight: 600;
   color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kv-row {
   display: flex;
-  padding: 5px 0;
+  padding: 6px 0;
   font-size: 13.5px;
   line-height: 1.5;
 }
+.kv-row + .kv-row {
+  border-top: 1px dashed var(--hairline);
+}
 .kv-label {
-  flex: 0 0 76px;
-  color: var(--ink-muted);
+  flex: 0 0 82px;
+  color: var(--ink-subtle);
 }
 .kv-value {
   flex: 1;
@@ -496,10 +550,11 @@ export default {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 44px;
   font-size: 15px;
   font-weight: 500;
+  box-shadow: 0 4px 12px rgba(83, 58, 253, 0.2);
 }
 ::v-deep .lavender-btn:active {
   background: var(--primary-hover);

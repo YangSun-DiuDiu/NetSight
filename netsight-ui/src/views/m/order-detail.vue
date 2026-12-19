@@ -23,7 +23,7 @@
 
     <div class="section">
       <div class="section-title">AI 诊断</div>
-      <div class="ai-card">
+      <div class="ai-card m-card">
         <van-field
           v-model="aiForm.question"
           rows="3"
@@ -106,7 +106,7 @@
         />
       </van-cell-group>
 
-      <div class="upload-section" v-if="!readonly">
+      <div class="upload-section m-card" v-if="!readonly">
         <div class="upload-label">维修照片（必传）</div>
         <van-uploader
           v-model="fileList"
@@ -117,7 +117,7 @@
         />
       </div>
 
-      <div class="upload-section" v-if="!readonly">
+      <div class="upload-section m-card" v-if="!readonly">
         <div class="upload-label">领料申请（提交后进入审批）</div>
         <van-cell title="选择备件" is-link @click="showPartPicker = true">
           <span v-if="selectedParts.length" class="part-selected">已选 {{ selectedParts.length }} 种备件</span>
@@ -170,7 +170,7 @@
       <div class="submit-bar" v-if="!readonly">
         <van-button block class="lavender-btn" :loading="submitting" @click="submitComplete">提交完工</van-button>
       </div>
-      <div class="readonly-tip" v-if="readonly">
+      <div class="readonly-tip m-card" v-if="readonly">
         <van-icon name="checked" class="readonly-tip-icon" />
         <span>{{ readonlyTip }}</span>
       </div>
@@ -186,7 +186,7 @@
         :class="{ 'part-picked': isPicked(p) }"
         @click="togglePart(p)"
       >
-        <van-icon v-if="isPicked(p)" name="success" color="#a5adff" slot="right-icon" />
+        <van-icon v-if="isPicked(p)" name="success" color="#533afd" slot="right-icon" />
       </van-cell>
       <div class="part-picker-footer">
         <div class="part-picker-cancel" @click="showPartPicker = false">取消</div>
@@ -539,21 +539,21 @@ export default {
   min-height: 100vh;
   background: var(--canvas);
   padding-bottom: 80px;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 /* Navbar */
 ::v-deep .light-navbar {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
   font-weight: 600;
+  font-size: 16px;
 }
 ::v-deep .light-navbar .van-icon {
-  color: var(--ink) !important;
+  color: var(--primary) !important;
   font-size: 20px !important;
   padding: 6px;
 }
@@ -566,28 +566,36 @@ export default {
   margin-top: 8px;
 }
 .section-title {
-  padding: 16px 16px 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 18px 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-subtle);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.2px;
+}
+.section-title::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 
 /* Light cells */
 ::v-deep .light-group {
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-card);
+  animation: cardRise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 /* AI 诊断卡片 */
 .ai-card {
   margin: 0 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
   padding: 12px;
 }
 ::v-deep .ai-input {
@@ -610,10 +618,11 @@ export default {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 42px;
   font-size: 15px;
   font-weight: 500;
+  box-shadow: 0 3px 10px rgba(83, 58, 253, 0.18);
 }
 .ai-result {
   margin-top: 12px;
@@ -672,11 +681,8 @@ export default {
 
 /* Upload section */
 .upload-section {
-  margin: 8px 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  padding: 16px;
+  margin: 10px 16px;
+  padding: 14px 16px;
 }
 .upload-label {
   font-size: 15px;
@@ -713,10 +719,11 @@ export default {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 42px;
   font-size: 15px;
   font-weight: 500;
+  box-shadow: 0 3px 10px rgba(83, 58, 253, 0.18);
 }
 .out-item {
   display: flex;
@@ -762,7 +769,7 @@ export default {
   border-top: 1px solid var(--hairline);
 }
 .part-picked {
-  background: rgba(94, 106, 210, 0.14);
+  background: var(--primary-soft);
 }
 .part-picker-footer {
   display: flex;
@@ -788,8 +795,8 @@ export default {
   gap: 10px;
   margin: 12px 4px 0;
   padding: 10px 12px;
-  background: rgba(94, 106, 210, 0.1);
-  border-radius: 8px;
+  background: var(--primary-soft);
+  border-radius: 10px;
 }
 .part-line-info {
   flex: 1;
@@ -820,9 +827,10 @@ export default {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 12px 16px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--hairline);
+  box-shadow: 0 -4px 16px rgba(13, 37, 61, 0.08);
 }
 .submit-bar {
   margin: 16px;
@@ -834,7 +842,8 @@ export default {
   justify-content: center;
   gap: 6px;
   padding: 12px;
-  border-radius: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--primary-soft-2);
   background: var(--primary-soft);
   color: var(--primary-ink);
   font-size: 14px;
@@ -864,10 +873,11 @@ export default {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 44px;
   font-size: 16px;
   font-weight: 500;
+  box-shadow: 0 4px 12px rgba(83, 58, 253, 0.2);
 }
 ::v-deep .lavender-btn:active {
   background: var(--primary-hover);

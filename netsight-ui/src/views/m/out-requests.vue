@@ -14,19 +14,25 @@
         @load="onLoad"
       >
         <div
-          v-for="o in list"
+          v-for="(o, idx) in list"
           :key="o.id"
-          class="req-card"
+          class="req-card m-card"
+          :style="{ '--i': Math.min(idx, 8) }"
         >
           <div class="card-header">
-            <span class="req-biz">{{ o.bizId }}</span>
+            <div class="req-head-left">
+              <span class="icon-bubble bubble-sky sm"><van-icon name="logistics" size="16" /></span>
+              <span class="req-biz">{{ o.bizId }}</span>
+            </div>
             <van-tag :type="outStatusType(o.approvalStatus)">{{ outStatusText(o.approvalStatus) }}</van-tag>
           </div>
           <div class="card-body">
-            <div class="row"><span class="label">工单</span><span>{{ o.orderNo || '-' }}</span></div>
-            <div class="row"><span class="label">备件</span><span>{{ outItemsText(o.items) }}</span></div>
-            <div class="row"><span class="label">发起时间</span><span>{{ o.createTime }}</span></div>
-            <div class="row" v-if="o.remark"><span class="label">备注</span><span>{{ o.remark }}</span></div>
+            <div class="row"><span class="label">关联工单</span><span class="value">{{ o.orderNo || '-' }}</span></div>
+            <div class="row"><span class="label">领用备件</span><span class="value">{{ outItemsText(o.items) || '-' }}</span></div>
+            <div class="row" v-if="o.remark"><span class="label">备注说明</span><span class="value">{{ o.remark }}</span></div>
+          </div>
+          <div class="card-foot">
+            <span class="foot-time"><van-icon name="clock-o" size="13" /> 发起于 {{ o.createTime || '-' }}</span>
           </div>
           <div class="card-actions" v-if="o.approvalStatus === 'rejected'">
             <van-button
@@ -38,7 +44,7 @@
             >重新提交</van-button>
           </div>
           <div class="card-actions" v-if="o.approvalStatus === 'processing'">
-            <span class="hint">审批中，可前往【统一待办】跟踪</span>
+            <span class="hint"><van-icon name="info-o" size="13" /> 审批中，可前往【统一待办】跟踪</span>
           </div>
         </div>
         <van-empty v-if="!loading && list.length === 0" description="暂无领料申请" />
@@ -128,20 +134,20 @@ export default {
 .linear-theme {
   min-height: 100vh;
   background: var(--canvas);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 ::v-deep .light-navbar {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
   font-weight: 600;
+  font-size: 16px;
 }
 ::v-deep .light-navbar .van-icon {
-  color: var(--ink) !important;
+  color: var(--primary) !important;
   font-size: 20px !important;
   padding: 6px;
 }
@@ -150,41 +156,77 @@ export default {
 }
 
 .req-card {
-  margin: 12px 16px 0;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
+  margin: 10px 16px;
+  padding: 14px 16px 12px;
 }
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-bottom: 12px;
+}
+.req-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 .req-biz {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-body {
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 10px;
 }
 .card-body .row {
   display: flex;
   justify-content: space-between;
-  font-size: 14px;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13.5px;
   color: var(--ink-muted);
-  line-height: 2;
+  line-height: 1.85;
 }
 .label {
   color: var(--ink-subtle);
+  flex-shrink: 0;
+}
+.value {
+  text-align: right;
+  word-break: break-all;
+}
+.card-foot {
+  margin-top: 10px;
+}
+.foot-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-subtle);
 }
 .card-actions {
-  margin-top: 12px;
+  margin-top: 10px;
   display: flex;
   justify-content: flex-end;
 }
 .hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--warn-soft);
   font-size: 12px;
-  color: var(--ink-subtle);
+  color: var(--warn);
+  line-height: 1.4;
 }
 </style>

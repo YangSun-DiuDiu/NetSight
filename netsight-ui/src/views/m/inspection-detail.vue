@@ -25,7 +25,7 @@
       <div class="section-title">{{ g.deviceName || '未指定设备' }}
         <span v-if="g.deviceType" class="group-type">{{ g.deviceType }}</span>
       </div>
-      <div class="device-card">
+      <div class="device-card m-card" :style="{ '--i': Math.min(gi + 1, 8) }">
         <div class="device-meta">
           <span v-if="g.deviceIp">IP：{{ g.deviceIp }}</span>
           <span v-if="g.location">位置：{{ g.location }}</span>
@@ -131,7 +131,7 @@
         autosize
         label="任务备注"
         placeholder="本次点检总体备注（选填）"
-        class="remark-field"
+        class="remark-field m-card"
       />
       <van-button block class="lavender-btn" :loading="submitting" @click="submitTask">提交点检</van-button>
     </div>
@@ -345,18 +345,23 @@ export default {
   min-height: 100vh;
   background: var(--canvas);
   padding-bottom: 80px;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 /* Navbar */
 ::v-deep .light-navbar {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
   font-weight: 600;
+  font-size: 16px;
+}
+::v-deep .light-navbar .van-icon {
+  color: var(--primary) !important;
+  font-size: 20px !important;
+  padding: 6px;
 }
 ::v-deep .light-navbar::after {
   background-color: transparent;
@@ -367,46 +372,67 @@ export default {
   margin-top: 8px;
 }
 .section-title {
-  padding: 16px 16px 8px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 16px 18px 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-subtle);
-  letter-spacing: 0.4px;
+  letter-spacing: 0.2px;
+}
+.section-title::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--primary);
 }
 .group-type {
-  margin-left: 8px;
-  font-size: 12px;
-  color: var(--ink-muted);
-  font-weight: 400;
+  margin-left: 2px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-sky-bg);
+  color: var(--accent-sky-ink);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
 ::v-deep .light-group {
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
   border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-card);
+  animation: cardRise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 .device-card {
   margin: 0 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
   padding: 12px;
 }
 .device-meta {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 12px;
   color: var(--ink-muted);
   margin-bottom: 8px;
+}
+.device-meta span {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  line-height: 1.4;
 }
 
 .item-line {
   border-top: 1px solid var(--hairline);
   padding: 10px 0;
 }
-.item-line:first-of-type {
+.device-meta + .item-line {
   border-top: none;
 }
 .item-head {
@@ -440,9 +466,10 @@ export default {
   gap: 16px;
 }
 ::v-deep .item-input {
-  background: var(--canvas);
-  border-radius: 8px;
-  padding: 8px;
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--hairline);
 }
 .item-readonly {
   margin-top: 6px;
@@ -481,9 +508,8 @@ export default {
 }
 .remark-field {
   margin: 0 16px 12px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
+  background: var(--surface) !important;
+  border-radius: 14px;
   overflow: hidden;
 }
 
@@ -492,9 +518,10 @@ export default {
   bottom: 0;
   left: 0;
   right: 0;
-  padding: 12px 16px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1px solid var(--hairline);
+  box-shadow: 0 -4px 16px rgba(13, 37, 61, 0.08);
 }
 .submit-bar {
   margin: 16px;
@@ -517,10 +544,11 @@ export default {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 44px;
   font-size: 16px;
   font-weight: 500;
+  box-shadow: 0 4px 12px rgba(83, 58, 253, 0.2);
 }
 ::v-deep .lavender-btn:active {
   background: var(--primary-hover);

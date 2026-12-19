@@ -1,51 +1,75 @@
 /*
- * NetSight H5 · Linear dark theme
- * Design reference: awesome-design-md/design-md/linear.app/DESIGN.md
+ * NetSight H5 · Stripe 清爽浅色主题
+ * Design reference: awesome-design-md/design-md/stripe/DESIGN.md
  * 仅作用于移动端 /m/* 页面（根节点统一挂 .linear-theme），不影响 PC 端 Element Plus 页面。
+ *
+ * 动效选择（用户确认）：E1 轻柔入场 + E2 按压回弹 + E4 关键状态轻呼吸 + E5 顶部柔和光斑
  */
 
 .linear-theme {
   /* Canvas & surfaces */
-  --canvas: #010102;
-  --surface: #0f1011;
-  --surface-2: #141516;
-  --surface-3: #18191a;
-  --surface-hover: #191a1b;
+  --canvas: #f6f9fc;
+  --surface: #ffffff;
+  --surface-2: #f6f9fc;
+  --surface-3: #eef4fa;
+  --surface-hover: #f8fbff;
 
   /* Borders */
-  --hairline: #23252a;
-  --hairline-strong: #34343a;
+  --hairline: #e3e8ee;
+  --hairline-strong: #cfd7e3;
 
   /* Ink */
-  --ink: #f7f8f8;
-  --ink-muted: #d0d6e0;
-  --ink-subtle: #8a8f98;
-  --ink-faint: #62666d;
+  --ink: #0d253d;
+  --ink-muted: #42566e;
+  --ink-subtle: #64748d;
+  --ink-faint: #8a99ad;
 
-  /* Brand accent (single accent) */
-  --primary: #5e6ad2;
-  --primary-hover: #828fff;
-  --primary-soft: rgba(94, 106, 210, 0.16);
-  --primary-ink: #a5adff;
+  /* Brand accent */
+  --primary: #533afd;
+  --primary-hover: #4434d4;
+  --primary-press: #2e2b8c;
+  --primary-soft: #efedff;
+  --primary-soft-2: #e4e0ff;
+  --primary-ink: #4434d4;
+
+  /* Soft pastel accents (轻松感) */
+  --accent-violet-bg: #f1edff;
+  --accent-violet-ink: #533afd;
+  --accent-sky-bg: #e8f3ff;
+  --accent-sky-ink: #1a6fc4;
+  --accent-mint-bg: #e6f8ef;
+  --accent-mint-ink: #0f8a5f;
+  --accent-amber-bg: #fff4df;
+  --accent-amber-ink: #b26a00;
+  --accent-rose-bg: #ffeef2;
+  --accent-rose-ink: #d6336c;
 
   /* Semantic */
-  --success: #4ac26b;
-  --success-soft: rgba(39, 166, 68, 0.16);
-  --success-line: rgba(74, 194, 107, 0.42);
-  --warn: #e5b567;
-  --warn-soft: rgba(214, 161, 90, 0.16);
-  --warn-line: rgba(229, 181, 103, 0.42);
-  --danger: #ff7b8a;
-  --danger-soft: rgba(224, 93, 111, 0.16);
-  --danger-line: rgba(255, 123, 138, 0.42);
-  --neutral-soft: rgba(138, 143, 152, 0.12);
-  --neutral-line: #34343a;
+  --success: #0f8a5f;
+  --success-soft: #e6f8ef;
+  --success-line: #b7ebd3;
+  --warn: #b26a00;
+  --warn-soft: #fff4df;
+  --warn-line: #f6d9a8;
+  --danger: #d6336c;
+  --danger-soft: #ffeef2;
+  --danger-line: #fbc7d4;
+  --neutral-soft: #f1f5f9;
+  --neutral-line: #e3e8ee;
 
-  color-scheme: dark;
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(13, 37, 61, 0.04), 0 4px 12px rgba(13, 37, 61, 0.04);
+  --shadow-card-press: 0 2px 8px rgba(13, 37, 61, 0.08);
+
+  color-scheme: light;
   color: var(--ink);
   background: var(--canvas);
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  isolation: isolate;
+  overflow-x: hidden;
 }
 
 .linear-theme * {
@@ -53,7 +77,130 @@
 }
 
 /* =========================================================
- * Vant 2 shared components — dark overrides
+ * E5 · 顶部柔和光斑（轻松感，不改内容层）
+ * ======================================================= */
+.linear-theme::before,
+.linear-theme::after {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  filter: blur(4px);
+  will-change: transform;
+}
+.linear-theme::before {
+  width: 300px;
+  height: 300px;
+  top: -110px;
+  right: -90px;
+  background: radial-gradient(circle at 35% 35%, rgba(83, 58, 253, 0.1), rgba(83, 58, 253, 0) 70%);
+  animation: blobFloatA 16s ease-in-out infinite alternate;
+}
+.linear-theme::after {
+  width: 260px;
+  height: 260px;
+  top: 150px;
+  left: -130px;
+  background: radial-gradient(circle at 60% 40%, rgba(0, 117, 222, 0.07), rgba(0, 117, 222, 0) 70%);
+  animation: blobFloatB 18s ease-in-out infinite alternate;
+}
+@keyframes blobFloatA {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-18px, 16px, 0) scale(1.06); }
+}
+@keyframes blobFloatB {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(16px, -14px, 0); }
+}
+
+/* =========================================================
+ * Card system · 丰满卡片 + E1 入场 + E2 按压回弹
+ * ======================================================= */
+.m-card {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease, background-color 0.12s ease;
+  animation: cardRise 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+.m-card.is-tappable:active,
+.pressable:active {
+  transform: scale(0.985);
+  box-shadow: var(--shadow-card-press);
+  border-color: var(--hairline-strong);
+}
+@keyframes cardRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 图标气泡（轻松感） */
+.icon-bubble {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--accent-violet-bg);
+  color: var(--accent-violet-ink);
+}
+.icon-bubble.sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+}
+.icon-bubble.bubble-violet { background: var(--accent-violet-bg); color: var(--accent-violet-ink); }
+.icon-bubble.bubble-sky { background: var(--accent-sky-bg); color: var(--accent-sky-ink); }
+.icon-bubble.bubble-mint { background: var(--accent-mint-bg); color: var(--accent-mint-ink); }
+.icon-bubble.bubble-amber { background: var(--accent-amber-bg); color: var(--accent-amber-ink); }
+.icon-bubble.bubble-rose { background: var(--accent-rose-bg); color: var(--accent-rose-ink); }
+
+/* =========================================================
+ * E4 · 关键状态标签轻呼吸
+ * ======================================================= */
+.pill-warn,
+.status-pill.pill-warn,
+.tag-unverifiable,
+.match-tag.tag-unverifiable {
+  --pulse-rgb: 178, 106, 0;
+}
+.pill-danger,
+.status-pill.pill-danger,
+.tag-mismatch,
+.match-tag.tag-mismatch {
+  --pulse-rgb: 214, 51, 108;
+}
+.pill-warn,
+.pill-danger,
+.tag-unverifiable,
+.tag-mismatch {
+  animation: softPulse 2.6s ease-in-out infinite;
+}
+@keyframes softPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(var(--pulse-rgb, 178, 106, 0), 0);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(var(--pulse-rgb, 178, 106, 0), 0.12);
+    opacity: 0.9;
+  }
+}
+
+/* =========================================================
+ * Vant 2 shared components — light overrides
  * ======================================================= */
 
 /* NavBar */
@@ -71,7 +218,7 @@
 }
 .linear-theme .van-nav-bar::after {
   background-color: var(--hairline);
-  opacity: 0.6;
+  opacity: 0.7;
 }
 
 /* Tabs */
@@ -127,8 +274,10 @@
 }
 .linear-theme .van-cell-group--inset {
   border: 1px solid var(--hairline);
-  border-radius: 12px;
+  border-radius: 14px;
   overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 /* Field */
@@ -147,17 +296,18 @@
 }
 .linear-theme .van-field__icon,
 .linear-theme .van-field__clear,
-.linear-theme .van-field__right-icon {
+.linear-theme .van-field__right-icon,
+.linear-theme .van-field__word-limit {
   color: var(--ink-subtle);
 }
 
 /* Button */
 .linear-theme .van-button {
-  border-radius: 8px;
+  border-radius: 10px;
   font-weight: 500;
 }
 .linear-theme .van-button--default {
-  background: var(--surface-2);
+  background: var(--surface);
   border-color: var(--hairline-strong);
   color: var(--ink);
 }
@@ -168,6 +318,7 @@
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
+  box-shadow: 0 2px 8px rgba(83, 58, 253, 0.22);
 }
 .linear-theme .van-button--info {
   background: var(--surface-2);
@@ -183,16 +334,22 @@
   border-color: var(--hairline-strong);
   color: var(--ink-muted);
 }
+.linear-theme .van-button--plain.van-button--primary {
+  color: var(--primary);
+  border-color: var(--primary-soft-2);
+  box-shadow: none;
+}
 .linear-theme .van-button--disabled {
   opacity: 0.45;
 }
 .linear-theme .van-button--small {
-  height: 30px;
+  height: 32px;
   padding: 0 12px;
   font-size: 12px;
+  border-radius: 9px;
 }
 .linear-theme .van-button--normal {
-  height: 36px;
+  height: 38px;
   padding: 0 14px;
   font-size: 13px;
 }
@@ -252,7 +409,7 @@
 }
 .linear-theme .van-radio__icon .van-icon,
 .linear-theme .van-checkbox__icon .van-icon {
-  background: transparent;
+  background: var(--surface);
   border-color: var(--hairline-strong);
 }
 .linear-theme .van-radio__icon--checked .van-icon,
@@ -285,22 +442,22 @@
   border-color: var(--primary);
 }
 .linear-theme .van-switch__node {
-  background: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(13, 37, 61, 0.22);
 }
 
 /* Uploader */
 .linear-theme .van-uploader__upload {
   background: var(--surface-2);
   border: 1px dashed var(--hairline-strong);
-  border-radius: 8px;
+  border-radius: 10px;
   color: var(--ink-subtle);
 }
 .linear-theme .van-uploader__upload-icon {
   color: var(--ink-subtle);
 }
 .linear-theme .van-uploader__preview-delete {
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(13, 37, 61, 0.65);
 }
 
 /* Steps */
@@ -328,84 +485,107 @@
 /* Popup / Picker / ActionSheet / Dialog / ImagePreview (teleported to body) */
 .van-popup,
 .van-picker__columns {
-  background: var(--surface-2);
-  color: var(--ink);
+  background: #ffffff;
+  color: #0d253d;
 }
 .van-popup--bottom {
-  background: var(--surface-2);
+  background: #ffffff;
 }
 .van-picker__toolbar {
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--hairline);
+  background: #ffffff;
+  border-bottom: 1px solid #e3e8ee;
 }
 .van-picker__cancel {
-  color: var(--ink-subtle);
+  color: #64748d;
 }
 .van-picker__confirm {
-  color: var(--primary-ink);
+  color: #4434d4;
   font-weight: 600;
 }
 .van-picker__title {
-  color: var(--ink);
+  color: #0d253d;
   font-weight: 600;
 }
 .van-picker-column__item {
-  color: var(--ink-subtle);
+  color: #64748d;
 }
 .van-picker-column__item--selected {
-  color: var(--ink);
+  color: #0d253d;
   font-weight: 600;
 }
 .van-picker__mask {
-  background-image: linear-gradient(180deg, rgba(20, 21, 22, 0.92), rgba(20, 21, 22, 0.38)),
-    linear-gradient(0deg, rgba(20, 21, 22, 0.92), rgba(20, 21, 22, 0.38));
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.38)),
+    linear-gradient(0deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.38));
 }
 .van-picker__frame::after {
-  border-color: var(--hairline-strong);
+  border-color: #cfd7e3;
 }
 .van-popup__close-icon {
-  color: var(--ink-subtle);
+  color: #64748d;
 }
 .van-action-sheet__item,
 .van-action-sheet__cancel {
-  background: var(--surface-2);
-  color: var(--ink);
+  background: #ffffff;
+  color: #0d253d;
 }
 .van-action-sheet__header {
-  color: var(--ink);
+  color: #0d253d;
 }
 .van-action-sheet__gap {
-  background: var(--canvas);
+  background: #f6f9fc;
 }
 .van-dialog {
-  background: var(--surface-2);
+  background: #ffffff;
 }
 .van-dialog__header {
-  color: var(--ink);
+  color: #0d253d;
 }
 .van-dialog__message {
-  color: var(--ink-muted);
+  color: #42566e;
 }
 .van-dialog__cancel {
-  color: var(--ink-subtle);
-  border-color: var(--hairline);
+  color: #64748d;
+  border-color: #e3e8ee;
 }
 .van-dialog__confirm {
-  color: var(--primary-ink);
-  border-color: var(--hairline);
+  color: #4434d4;
+  border-color: #e3e8ee;
 }
 .van-dialog__footer::after {
-  border-color: var(--hairline);
+  border-color: #e3e8ee;
 }
 .van-image-preview {
   background: #000000;
 }
 .van-image-preview__index {
-  color: var(--ink);
+  color: #ffffff;
 }
 
 /* Toast */
 .van-toast {
-  background: rgba(24, 25, 26, 0.94);
-  color: var(--ink);
+  background: rgba(13, 37, 61, 0.9);
+  color: #ffffff;
+}
+
+/* =========================================================
+ * Motion preference
+ * ======================================================= */
+@media (prefers-reduced-motion: reduce) {
+  .linear-theme::before,
+  .linear-theme::after,
+  .m-card,
+  .pill-warn,
+  .pill-danger,
+  .tag-unverifiable,
+  .tag-mismatch {
+    animation: none !important;
+  }
+  .m-card,
+  .pressable {
+    transition: none !important;
+  }
+  .m-card.is-tappable:active,
+  .pressable:active {
+    transform: none;
+  }
 }

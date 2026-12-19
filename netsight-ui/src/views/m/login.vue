@@ -1,11 +1,17 @@
 <template>
   <div class="m-login linear-theme">
     <div class="login-header">
+      <div class="logo-badge"><van-icon name="shield-o" size="30" /></div>
       <div class="logo">慧眼运维</div>
-      <div class="subtitle">维修人员工单反馈</div>
+      <div class="subtitle">维修人员工单反馈 · 移动工作台</div>
+      <div class="feature-chips">
+        <span class="feature-chip chip-violet"><van-icon name="todo-list-o" size="13" />点检</span>
+        <span class="feature-chip chip-sky"><van-icon name="orders-o" size="13" />工单</span>
+        <span class="feature-chip chip-mint"><van-icon name="passed" size="13" />审批</span>
+      </div>
     </div>
     <div class="login-form">
-      <van-cell-group inset class="light-group">
+      <van-cell-group inset class="light-group m-card">
         <van-field
           v-model="phone"
           type="tel"
@@ -142,34 +148,68 @@ export default {
 .linear-theme {
   min-height: 100vh;
   background: var(--canvas);
-  padding: 80px 0 40px;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
+  padding: 60px 0 40px;
 }
 .login-header {
   text-align: center;
   color: var(--ink);
-  margin-bottom: 48px;
+  margin-bottom: 34px;
+  padding: 0 20px;
+}
+.logo-badge {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 14px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: 0 8px 24px rgba(83, 58, 253, 0.12);
+  animation: cardRise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .logo {
   font-size: 28px;
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.6px;
   margin-bottom: 8px;
+  color: var(--ink);
 }
 .subtitle {
-  font-size: 14px;
+  font-size: 13.5px;
   color: var(--ink-subtle);
 }
+.feature-chips {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.feature-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.chip-violet { background: var(--accent-violet-bg); color: var(--accent-violet-ink); }
+.chip-sky { background: var(--accent-sky-bg); color: var(--accent-sky-ink); }
+.chip-mint { background: var(--accent-mint-bg); color: var(--accent-mint-ink); }
 .login-form {
-  padding: 0 16px;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 0 20px;
 }
 .login-btn {
-  margin-top: 32px;
-  padding: 0 16px;
+  margin-top: 26px;
+  padding: 0 2px;
 }
 .wechat-tip {
   margin-top: 12px;
-  padding: 0 16px;
+  padding: 0 8px;
   text-align: center;
   font-size: 13px;
   color: var(--ink-muted);
@@ -178,15 +218,16 @@ export default {
 /* Light cell group */
 ::v-deep .light-group {
   background: var(--surface);
-  border-radius: 12px;
+  border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--hairline);
 }
 ::v-deep .light-group .van-cell {
   background: var(--surface);
+  padding: 13px 14px;
 }
 ::v-deep .light-group .van-field__label {
-  color: var(--ink);
+  color: var(--ink-muted);
 }
 ::v-deep .light-group .van-field__control {
   color: var(--ink);
@@ -198,15 +239,17 @@ export default {
   color: var(--primary);
   border: none;
   font-weight: 500;
+  padding: 0 4px;
 }
 ::v-deep .lavender-btn {
   background: var(--primary);
   color: #fff;
   border: none;
-  border-radius: 8px;
+  border-radius: 12px;
   height: 48px;
   font-size: 16px;
   font-weight: 500;
+  box-shadow: 0 4px 12px rgba(83, 58, 253, 0.2);
 }
 ::v-deep .lavender-btn:active {
   background: var(--primary-hover);

@@ -11,10 +11,10 @@
       v-model="active"
       @change="handleTabChange"
       class="approval-tabs"
-      color="#a5adff"
+      color="#533afd"
       line-width="28px"
-      title-active-color="#f7f8f8"
-      title-inactive-color="#8a8f98"
+      title-active-color="#0d253d"
+      title-inactive-color="#64748d"
     >
       <van-tab :title="todoTitle" name="todo"></van-tab>
       <van-tab :title="doneTitle" name="done"></van-tab>
@@ -27,23 +27,38 @@
           <van-loading v-if="todoLoading && todoList.length === 0" size="24" class="center-loading">加载中...</van-loading>
           <template v-else>
             <div
-              v-for="item in todoList"
+              v-for="(item, idx) in todoList"
               :key="item.taskId || item.billId"
-              class="approval-card"
+              class="approval-card m-card is-tappable"
+              :style="{ '--i': Math.min(idx, 8) }"
               @click="openDetail(item, false)"
             >
               <div class="card-top">
-                <van-tag :type="bizTypeTag(item.bizType)">{{ bizTypeText(item.bizType) }}</van-tag>
-                <van-tag type="warning">{{ item.statusText || '审批中' }}</van-tag>
+                <div class="card-badges">
+                  <van-tag :type="bizTypeTag(item.bizType)">{{ bizTypeText(item.bizType) }}</van-tag>
+                  <van-tag type="warning">{{ item.statusText || '审批中' }}</van-tag>
+                </div>
+                <span class="card-arrow">›</span>
               </div>
-              <div class="card-title">{{ item.title || '待审批事项' }}</div>
+              <div class="card-title-row">
+                <span class="icon-bubble bubble-violet sm"><van-icon name="passed" size="16" /></span>
+                <div class="card-title">{{ item.title || '待审批事项' }}</div>
+              </div>
               <div class="card-meta">
-                <span>发起人：{{ item.applyUserName || '—' }}</span>
-                <span>当前节点：{{ item.nodeName || '—' }}</span>
+                <div class="meta-grid">
+                  <div class="meta-item">
+                    <div class="meta-label">发起人</div>
+                    <div class="meta-value">{{ item.applyUserName || '—' }}</div>
+                  </div>
+                  <div class="meta-item">
+                    <div class="meta-label">当前节点</div>
+                    <div class="meta-value">{{ item.nodeName || '—' }}</div>
+                  </div>
+                </div>
               </div>
               <div class="card-foot">
-                <span>{{ item.flowName || '—' }}</span>
-                <span>{{ fmtTime(item.createTime) }}</span>
+                <span class="foot-flow"><van-icon name="apps-o" size="13" /> {{ item.flowName || '—' }}</span>
+                <span class="foot-time">{{ fmtTime(item.createTime) }}</span>
               </div>
             </div>
             <van-empty v-if="!todoLoading && todoList.length === 0" description="暂无待审批事项" />
@@ -59,26 +74,43 @@
             @load="loadDone"
           >
             <div
-              v-for="item in doneList"
+              v-for="(item, idx) in doneList"
               :key="item.hisId || item.billId"
-              class="approval-card"
+              class="approval-card m-card is-tappable"
+              :style="{ '--i': Math.min(idx, 8) }"
               @click="openDetail(item, true)"
             >
               <div class="card-top">
-                <van-tag :type="bizTypeTag(item.bizType)">{{ bizTypeText(item.bizType) }}</van-tag>
-                <van-tag :type="statusTag(item.currentStatusTag || item.currentBillStatus)">
-                  {{ item.currentStatusText || statusText(item.currentBillStatus) }}
-                </van-tag>
+                <div class="card-badges">
+                  <van-tag :type="bizTypeTag(item.bizType)">{{ bizTypeText(item.bizType) }}</van-tag>
+                  <van-tag :type="statusTag(item.currentStatusTag || item.currentBillStatus)">
+                    {{ item.currentStatusText || statusText(item.currentBillStatus) }}
+                  </van-tag>
+                </div>
+                <span class="card-arrow">›</span>
               </div>
-              <div class="card-title">{{ item.title || '审批事项' }}</div>
+              <div class="card-title-row">
+                <span class="icon-bubble bubble-sky sm"><van-icon name="records-o" size="16" /></span>
+                <div class="card-title">{{ item.title || '审批事项' }}</div>
+              </div>
               <div class="card-meta">
-                <span>发起人：{{ item.applyUserName || '—' }}</span>
-                <span>我的结果：{{ item.actionText || '—' }}</span>
+                <div class="meta-grid">
+                  <div class="meta-item">
+                    <div class="meta-label">发起人</div>
+                    <div class="meta-value">{{ item.applyUserName || '—' }}</div>
+                  </div>
+                  <div class="meta-item">
+                    <div class="meta-label">我的结果</div>
+                    <div class="meta-value">{{ item.actionText || '—' }}</div>
+                  </div>
+                </div>
               </div>
-              <div v-if="item.myComment" class="card-comment">意见：{{ item.myComment }}</div>
+              <div v-if="item.myComment" class="card-comment">
+                <span class="comment-label">我的意见</span>{{ item.myComment }}
+              </div>
               <div class="card-foot">
-                <span>{{ item.flowName || '—' }}</span>
-                <span>{{ fmtTime(item.approveTime) }}</span>
+                <span class="foot-flow"><van-icon name="apps-o" size="13" /> {{ item.flowName || '—' }}</span>
+                <span class="foot-time">{{ fmtTime(item.approveTime) }}</span>
               </div>
             </div>
             <van-empty v-if="!doneLoading && doneList.length === 0" description="暂无历史已办" />
@@ -230,20 +262,20 @@ export default {
 .linear-theme {
   min-height: 100vh;
   background: var(--canvas);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif;
 }
 
 ::v-deep .light-navbar {
   background: var(--surface);
   color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 ::v-deep .light-navbar .van-nav-bar__title {
   color: var(--ink);
   font-weight: 600;
+  font-size: 16px;
 }
 ::v-deep .light-navbar .van-icon {
-  color: var(--ink) !important;
+  color: var(--primary) !important;
   font-size: 20px !important;
   padding: 6px;
 }
@@ -271,14 +303,7 @@ export default {
 
 .approval-card {
   margin-bottom: 12px;
-  padding: 14px 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  transition: background 0.15s ease;
-}
-.approval-card:active {
-  background: var(--surface-hover);
+  padding: 14px 16px 12px;
 }
 .card-top {
   display: flex;
@@ -287,29 +312,74 @@ export default {
   gap: 8px;
   margin-bottom: 10px;
 }
+.card-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.card-arrow {
+  color: var(--ink-faint);
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.card-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
 .card-title {
   font-size: 15px;
   font-weight: 600;
   color: var(--ink);
   line-height: 1.45;
-  margin-bottom: 10px;
+  min-width: 0;
+  padding-top: 1px;
 }
 .card-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+.meta-item {
+  min-width: 0;
+}
+.meta-label {
+  font-size: 11px;
+  color: var(--ink-faint);
+  line-height: 1.4;
+}
+.meta-value {
+  margin-top: 2px;
   font-size: 13px;
   color: var(--ink-muted);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .card-comment {
   margin-top: 8px;
   padding: 8px 10px;
-  background: var(--surface-2);
-  border-radius: 8px;
+  background: var(--primary-soft);
+  border-radius: 9px;
   font-size: 12.5px;
   color: var(--ink-muted);
   line-height: 1.5;
   word-break: break-all;
+}
+.comment-label {
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--primary-ink);
+  font-weight: 600;
 }
 .card-foot {
   display: flex;
@@ -322,12 +392,16 @@ export default {
   font-size: 12px;
   color: var(--ink-subtle);
 }
-.card-foot span:first-child {
+.foot-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
-.card-foot span:last-child {
+.foot-time {
   flex-shrink: 0;
 }
 </style>

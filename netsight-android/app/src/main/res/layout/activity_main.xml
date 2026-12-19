@@ -68,5 +68,6 @@
         android:elevation="6dp"
         android:padding="15dp"
         android:src="@drawable/ic_scan"
-        android:tint="@android:color/white" />
+        android:tint="@android:color/white"
+        android:visibility="gone" />
 </FrameLayout>

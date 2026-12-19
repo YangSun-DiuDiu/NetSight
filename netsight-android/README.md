@@ -5,7 +5,7 @@
 ## 功能说明
 
 - 启动后加载 `${netsightBaseUrl}/m/home`；未登录自动跳转 `/m/login`，登录成功后回到原页面。
-- 右下角悬浮扫码按钮：调起原生扫码（离线 ZXing，不依赖 Google Play 服务），只识别二维码；扫码页固定竖屏，左上角提供关闭/退出按钮。
+- 右下角悬浮扫码按钮：仅在「我的工单」页面（`/m/orders`）显示，其他 H5 页面（工作台、工单详情、派单、点检等）自动隐藏；Vue history 路由切换与 WebView 页面跳转都会实时同步。按钮调起原生扫码（离线 ZXing，不依赖 Google Play 服务），只识别二维码；扫码页固定竖屏，左上角提供关闭/退出按钮。
 - 扫码结果仅提取设备签名令牌 `t`（`v1.<deviceId>.<signature>`），校验格式后固定加载 `${netsightBaseUrl}/m/device-scan?t=...`，不直接打开二维码中的任意 URL。
 - WebView 已处理：JavaScript/DOM Storage、Cookie 登录态、同源链接内嵌打开、外链交系统浏览器、TLS 证书错误中止、返回键回退、加载失败重试、文件选择（支持相册/拍照、多选，用于点检照片上传）。
 - 仅申请 `INTERNET` 与 `CAMERA` 权限；相机权限在点击扫码时动态申请。
@@ -56,7 +56,7 @@ keystore 与密码不要提交到仓库（已在 `.gitignore` 排除 `*.jks`）�
 
 - 应用名：NetSight运维
 - 包名：`com.netsight.mobile`
-- 版本：1.0.1（versionCode 2）
+- 版本：1.0.2（versionCode 3）
 - minSdk 26（Android 8.0），targetSdk 34，compileSdk 35
 
 ## 分发

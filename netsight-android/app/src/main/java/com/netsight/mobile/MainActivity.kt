@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -43,6 +44,46 @@ class MainActivity : AppCompatActivity() {
 
     private var lastUrl: String = homeUrl
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+
+    /**
+     * 监听 Vue history 路由变化并回传 pathname，用于控制原生扫码按钮只在「我的工单」显示。
+     */
+    private inner class RouteBridge {
+        @JavascriptInterface
+        fun onRouteChanged(path: String?) {
+            runOnUiThread { applyScanButtonVisibility(path) }
+        }
+    }
+
+    private val routeObserverJs = """
+        (function() {
+          function notify() {
+            try {
+              if (window.NetSightAndroid && window.NetSightAndroid.onRouteChanged) {
+                window.NetSightAndroid.onRouteChanged(window.location.pathname || '');
+              }
+            } catch (e) {}
+          }
+          if (window.__netsightRouteObserverInstalled) {
+            notify();
+            return;
+          }
+          window.__netsightRouteObserverInstalled = true;
+          ['pushState', 'replaceState'].forEach(function(name) {
+            var original = history[name];
+            if (typeof original === 'function') {
+              history[name] = function() {
+                var result = original.apply(this, arguments);
+                notify();
+                return result;
+              };
+            }
+          });
+          window.addEventListener('popstate', notify);
+          window.addEventListener('hashchange', notify);
+          notify();
+        })();
+    """.trimIndent()
 
     private val scanLauncher = registerForActivityResult(ScanContract()) { result ->
         val contents = result.contents
@@ -108,6 +149,8 @@ class MainActivity : AppCompatActivity() {
 
         binding.webView.setBackgroundColor(android.graphics.Color.WHITE)
         binding.webView.overScrollMode = View.OVER_SCROLL_NEVER
+        binding.webView.addJavascriptInterface(RouteBridge(), "NetSightAndroid")
+        binding.scanButton.visibility = View.GONE
 
         with(binding.webView.settings) {
             javaScriptEnabled = true
@@ -134,10 +177,13 @@ class MainActivity : AppCompatActivity() {
                 if (!url.isNullOrBlank()) lastUrl = url
                 binding.progressBar.visibility = View.VISIBLE
                 binding.errorLayout.visibility = View.GONE
+                binding.scanButton.visibility = View.GONE
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
                 binding.progressBar.visibility = View.GONE
+                applyScanButtonVisibility(pathOf(url))
+                view.evaluateJavascript(routeObserverJs, null)
             }
 
             override fun onReceivedError(
@@ -208,6 +254,21 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 原生扫码按钮显示控制：仅 /m/orders 显示，其他页面隐藏。
+     */
+    private fun applyScanButtonVisibility(path: String?) {
+        binding.scanButton.visibility = if (ScanButtonRoutePolicy.shouldShow(path)) View.VISIBLE else View.GONE
+    }
+
+    private fun pathOf(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val uri = Uri.parse(url)
+        val host = uri.host?.lowercase()
+        if (host != null && host != baseHost) return null
+        return uri.path
     }
 
     /**

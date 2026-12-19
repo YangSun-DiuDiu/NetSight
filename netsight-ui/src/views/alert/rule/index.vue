@@ -252,7 +252,12 @@ export default {
       })
     },
     handleEnabledChange(row) {
-      updateRule(row).then(() => {
+      // 仅提交启用状态，避免整行旧数据覆盖发送频率、接收人等配置
+      updateRule({
+        id: row.id,
+        eventType: row.eventType || 'device_offline',
+        enabled: row.enabled
+      }).then(() => {
         this.$modal.msgSuccess(row.enabled === 1 ? '已启用' : '已停用')
       }).catch(() => {
         row.enabled = row.enabled === 1 ? 0 : 1
